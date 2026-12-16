@@ -591,7 +591,7 @@ static void LoadSettings()
     DefaultSettings(g_set);
     g_set.accent         = ClampI(IniInt(L"Accent", g_set.accent), 0, ACCENT_COUNT);
     g_set.customAccent   = ClampI(IniInt(L"CustomAccent", g_set.customAccent), 0, 0xFFFFFF);
-    g_set.theme          = ClampI(IniInt(L"Theme", g_set.theme), 0, 1);
+    g_set.theme          = ClampI(IniInt(L"AppearanceMode", 0), 0, 1);
     g_set.acrylic        = IniInt(L"MainGlass", 1) != 0;
     g_set.glassOpacity   = ClampI(IniInt(L"GlassOpacity", g_set.glassOpacity), 0, 100);
     g_set.coverSize      = ClampI(IniInt(L"CoverSize", g_set.coverSize), 0, 2);
@@ -614,7 +614,7 @@ static void SaveSettings()
 {
     IniPut(L"Accent", g_set.accent);
     IniPut(L"CustomAccent", g_set.customAccent);
-    IniPut(L"Theme", g_set.theme);
+    IniPut(L"AppearanceMode", g_set.theme);
     IniPut(L"MainGlass", g_set.acrylic ? 1 : 0);
     IniPut(L"GlassOpacity", g_set.glassOpacity);
     IniPut(L"CoverSize", g_set.coverSize);
@@ -2203,7 +2203,7 @@ static void ApplyMainWindowGlass()
         HMODULE user = GetModuleHandleW(L"user32.dll");
         SetCompositionAttributeFn fn = user ? (SetCompositionAttributeFn)GetProcAddress(user, "SetWindowCompositionAttribute") : NULL;
         if (fn) {
-            AccentPolicy policy = { 4, 2, 0xCC101218, 0 };
+            AccentPolicy policy = { 4, 2, g_set.theme == 0 ? 0xCC101218 : 0xCCF4F5F8, 0 };
             CompositionData data = { 19, &policy, sizeof(policy) };
             fn(g_hMain, &data);
         }
@@ -4645,6 +4645,7 @@ static void OnClick(int id, int data, POINT pt)
     case H_SET_THEME:
         if (g_set.theme != data) {
             g_set.theme = data; SettingsChanged(true);
+            ApplyMainWindowGlass();
             g_themeFade = 150; SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
         }
         break;
