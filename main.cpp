@@ -111,6 +111,7 @@ static const wchar_t* kSortNames[SORT_COUNT] = { L"Name", L"Recently played", L"
 struct Settings
 {
     int  accent, theme, coverSize, sortMode, filter;
+    int  customAccent; // packed 0xRRGGBB custom colour
     int  panelMode, panelPrev;   // details panel: PANEL_ALWAYS / PANEL_SELECTED / PANEL_HIDDEN
     bool showTitles, minimizeOnPlay, confirmRemove, showSearch;
     int  winX, winY, winW, winH;
@@ -578,7 +579,7 @@ static void IniPut(const wchar_t* key, int v)
 
 static void DefaultSettings(Settings& s)
 {
-    s.accent = 0; s.theme = 0; s.coverSize = 1; s.sortMode = SORT_NAME; s.filter = F_ALL;
+    s.accent = 0; s.customAccent = (int)0x585BD8; s.theme = 0; s.coverSize = 1; s.sortMode = SORT_NAME; s.filter = F_ALL;
     s.panelMode = PANEL_SELECTED; s.panelPrev = PANEL_SELECTED;
     s.showTitles = true; s.minimizeOnPlay = false; s.confirmRemove = true; s.showSearch = true;
     s.winX = s.winY = s.winW = s.winH = 0; s.winMax = false;
@@ -589,7 +590,8 @@ static int ClampI(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v
 static void LoadSettings()
 {
     DefaultSettings(g_set);
-    g_set.accent         = ClampI(IniInt(L"Accent", g_set.accent), 0, ACCENT_COUNT - 1);
+    g_set.accent         = ClampI(IniInt(L"Accent", g_set.accent), 0, ACCENT_COUNT);
+    g_set.customAccent   = ClampI(IniInt(L"CustomAccent", g_set.customAccent), 0, 0xFFFFFF);
     g_set.theme          = ClampI(IniInt(L"Theme", g_set.theme), 0, THEME_COUNT - 1);
     g_set.coverSize      = ClampI(IniInt(L"CoverSize", g_set.coverSize), 0, 2);
     g_set.sortMode       = ClampI(IniInt(L"Sort", g_set.sortMode), 0, SORT_COUNT - 1);
@@ -610,6 +612,7 @@ static void LoadSettings()
 static void SaveSettings()
 {
     IniPut(L"Accent", g_set.accent);
+    IniPut(L"CustomAccent", g_set.customAccent);
     IniPut(L"Theme", g_set.theme);
     IniPut(L"CoverSize", g_set.coverSize);
     IniPut(L"Sort", g_set.sortMode);
@@ -714,6 +717,24 @@ static COLORREF Mix(COLORREF a, COLORREF b, double t)   // t = 0 -> a, 1 -> b
 
 static inline DWORD ToDw(COLORREF c) { return (DWORD)((GetRValue(c) << 16) | (GetGValue(c) << 8) | GetBValue(c)); }
 static inline COLORREF FromDw(DWORD d) { return RGB((d >> 16) & 255, (d >> 8) & 255, d & 255); }
+
+static COLORREF HueColor(double hue)
+{
+    while (hue < 0.0) hue += 360.0;
+    while (hue >= 360.0) hue -= 360.0;
+    const double sat = 0.78, val = 0.84;
+    double chroma = val * sat, h = hue / 60.0;
+    double x = chroma * (1.0 - fabs(fmod(h, 2.0) - 1.0));
+    double rr = 0, gg = 0, bb = 0;
+    if (h < 1) { rr = chroma; gg = x; }
+    else if (h < 2) { rr = x; gg = chroma; }
+    else if (h < 3) { gg = chroma; bb = x; }
+    else if (h < 4) { gg = x; bb = chroma; }
+    else if (h < 5) { rr = x; bb = chroma; }
+    else { rr = chroma; bb = x; }
+    double m = val - chroma;
+    return RGB((int)((rr + m) * 255.0 + 0.5), (int)((gg + m) * 255.0 + 0.5), (int)((bb + m) * 255.0 + 0.5));
+}
 static inline float Clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 
 static inline void BlendDw(DWORD* p, DWORD c, int a)   // a: 0..256
@@ -2073,7 +2094,7 @@ enum HotId
     H_NONE, H_SEARCHBOX, H_ADD, H_NAV, H_SETTINGS, H_NOWPLAYING, H_SORT, H_SIZE, H_GRID_BG,
     H_CARD, H_CARD_PLAY, H_CARD_FAV, H_GRID_THUMB, H_PANEL_THUMB, H_EMPTY_ADD, H_CLEAR_SEARCH,
     H_P_COVER, H_P_PLAY, H_P_FAV, H_P_EDIT, H_P_FOLDER, H_P_SETCOVER, H_P_MORE, H_P_RECENT,
-    H_OV_BG, H_OV_PANEL, H_OV_CLOSE, H_SET_ACCENT, H_SET_THEME, H_SET_SIZE, H_SET_TOGGLE,
+    H_OV_BG, H_OV_PANEL, H_OV_CLOSE, H_SET_ACCENT, H_SET_HUE, H_SET_THEME, H_SET_SIZE, H_SET_TOGGLE,
     H_SET_RESET, H_SET_DONE, H_CONF_CANCEL, H_CONF_OK, H_PANEL_TOGGLE, H_PANEL_CLOSE, H_SET_PANEL
 };
 
@@ -2112,6 +2133,7 @@ static WINDOWPLACEMENT g_wpPrev;
 static bool g_minimizedForGame = false;
 static int  g_gridCols = 1;
 static std::vector<RunningGame> g_running;
+static RECT g_accentSlider = { 0, 0, 0, 0 };
 static bool g_rail = false;        // sidebar collapsed to icons
 static bool g_shortH = false;      // window too short for roomy sheets
 static std::wstring g_tipText;     // tooltip for rail icons (painted last)
@@ -2132,7 +2154,7 @@ static long long RunningSince(unsigned uid)
 static void ApplyTheme()
 {
     T = kThemes[g_set.theme];
-    A = kAccents[g_set.accent].color;
+    A = g_set.accent == ACCENT_COUNT ? FromDw((DWORD)g_set.customAccent) : kAccents[g_set.accent].color;
     double lum = (0.299 * GetRValue(A) + 0.587 * GetGValue(A) + 0.114 * GetBValue(A)) / 255.0;
     A_INK = lum > 0.62 ? RGB(0x14, 0x15, 0x18) : C_WHITE;
     if (g_brRaised) DeleteObject(g_brRaised);
@@ -3222,7 +3244,7 @@ static void PaintSettings(Canvas& cv)
     const int labelGap = c ? S(22) : S(26), sectionGap = c ? S(12) : S(24);
     RECT cl;
     GetClientRect(g_hMain, &cl);
-    RECT r = SheetRect(std::min(S(580), (int)(cl.right - cl.left) - S(32)), c ? S(520) : S(690));
+    RECT r = SheetRect(std::min(S(580), (int)(cl.right - cl.left) - S(32)), c ? S(580) : S(760));
     Sheet(cv, r);
     AddHot(r, H_OV_PANEL, 0, false);
     int pad = c ? S(24) : S(30);
@@ -3251,7 +3273,36 @@ static void PaintSettings(Canvas& cv)
         RECT hit = { (int)(cx - sr - Sf(6)), (int)(cy - sr - Sf(6)), (int)(cx + sr + Sf(6)), (int)(cy + sr + Sf(6)) };
         AddHot(hit, H_SET_ACCENT, i);
     }
-    y += (int)(2 * sr) + S(6) + sectionGap;
+    y += (int)(2 * sr) + S(6) + (c ? S(10) : S(14));
+
+    // custom hue selector
+    SectionLabel(cv, x0, y, x1, L"CUSTOM COLOUR");
+    y += c ? S(18) : S(22);
+    g_accentSlider.left = x0;
+    g_accentSlider.right = x1;
+    g_accentSlider.top = y;
+    g_accentSlider.bottom = y + S(14);
+    const COLORREF hueStops[7] = { RGB(214,63,63), RGB(210,61,136), RGB(88,91,216), RGB(47,112,216), RGB(8,152,181), RGB(29,165,85), RGB(197,145,8) };
+    int segW = (g_accentSlider.right - g_accentSlider.left) / 6;
+    for (int k = 0; k < 6; ++k)
+    {
+        RECT hr = { g_accentSlider.left + k * segW, g_accentSlider.top,
+                   k == 5 ? g_accentSlider.right : g_accentSlider.left + (k + 1) * segW, g_accentSlider.bottom };
+        FillRoundRect(cv, hr, Sf(5), hueStops[k], 255, hueStops[k + 1], 1);
+    }
+    int markerX = g_accentSlider.left + (int)((g_accentSlider.right - g_accentSlider.left) * (double)(g_set.customAccent >= 0 ? 0 : 0));
+    // Position the thumb by the hue of the current custom colour.
+    COLORREF cc = FromDw((DWORD)g_set.customAccent);
+    double cr = GetRValue(cc) / 255.0, cg = GetGValue(cc) / 255.0, cb = GetBValue(cc) / 255.0;
+    double mx = std::max(cr, std::max(cg, cb)), mn = std::min(cr, std::min(cg, cb)), delta = mx - mn, hue = 0.0;
+    if (delta > 0.0001) { if (mx == cr) hue = 60.0 * fmod((cg - cb) / delta, 6.0); else if (mx == cg) hue = 60.0 * ((cb - cr) / delta + 2.0); else hue = 60.0 * ((cr - cg) / delta + 4.0); }
+    if (hue < 0) hue += 360.0;
+    markerX = g_accentSlider.left + (int)((g_accentSlider.right - g_accentSlider.left) * hue / 360.0);
+    FillCircle(cv, (float)markerX, (g_accentSlider.top + g_accentSlider.bottom) * 0.5f, Sf(9), C_WHITE);
+    Ring(cv, (float)markerX, (g_accentSlider.top + g_accentSlider.bottom) * 0.5f, Sf(8), Sf(2), T.base);
+    RECT hueHit = { x0, y - S(5), x1, y + S(24) };
+    AddHot(hueHit, H_SET_HUE);
+    y += S(30) + sectionGap;
 
     // background
     SectionLabel(cv, x0, y, x1, L"BACKGROUND");
@@ -4455,6 +4506,18 @@ static void OnClick(int id, int data, POINT pt)
     case H_OV_BG: if (g_overlay == OV_SETTINGS || g_overlay == OV_CONFIRM) CloseOverlay(); break;
     case H_OV_CLOSE: case H_SET_DONE: CloseOverlay(); break;
     case H_SET_ACCENT: g_set.accent = data; SettingsChanged(true); break;
+    case H_SET_HUE:
+    {
+        int width = g_accentSlider.right - g_accentSlider.left;
+        if (width > 0)
+        {
+            double hue = 360.0 * (double)ClampI(pt.x - g_accentSlider.left, 0, width) / width;
+            g_set.customAccent = (int)ToDw(HueColor(hue));
+            g_set.accent = ACCENT_COUNT;
+            SettingsChanged(true);
+        }
+        break;
+    }
     case H_SET_THEME: g_set.theme = data; SettingsChanged(true); break;
     case H_SET_SIZE: g_set.coverSize = data; SettingsChanged(true); break;
     case H_SET_TOGGLE:
