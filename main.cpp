@@ -4287,13 +4287,9 @@ static void StartEditOverlay(const Game& source, bool isNew)
     g_overlay = OV_EDIT;
     g_overlayProgress = 0.0f;
     PositionEditOverlay();
-    // Only reveal the native controls after they have been moved from their
-    // temporary creation rectangle to their real overlay coordinates.
-    for (size_t i = 0; i < st->fields.size(); ++i)
-    {
-        ShowWindow(st->fields[i].edit, SW_SHOW);
-        UpdateWindow(st->fields[i].edit);
-    }
+    // Native EDIT children cannot be alpha blended with the GDI+ sheet.
+    // Keep them hidden until the sheet completes the same fade/pop as Settings.
+    st->animating = true;
     g_overlayStartTick = GetTickCount();
     SetTimer(g_hMain, TIMER_ANIM, 10, NULL);
     ShowWindow(g_hSearch, SW_HIDE);
@@ -4302,7 +4298,7 @@ static void StartEditOverlay(const Game& source, bool isNew)
     // leaving the controls' pre-layout/creation pixels visible on first show.
     RedrawWindow(g_hMain, NULL, NULL,
                  RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW | RDW_ALLCHILDREN);
-    SetFocus(isNew && st->working.exe.empty() ? st->hExe : st->hName);
+    // Focus is assigned after the entrance animation reveals the controls.
 }
 
 // ===========================================================================
@@ -5404,6 +5400,18 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 if (t > 1.0f) t = 1.0f;
                 g_overlayProgress = t;
                 if (g_editDlg) PositionEditOverlay();
+                if (t >= 1.0f && g_editDlg && g_editDlg->animating) {
+                    // Reveal editable controls only after the sheet is fully
+                    // opaque, preventing the controls from floating above a
+                    // partially faded dialog.
+                    g_editDlg->animating = false;
+                    for (size_t i = 0; i < g_editDlg->fields.size(); ++i) {
+                        ShowWindow(g_editDlg->fields[i].edit, SW_SHOW);
+                        UpdateWindow(g_editDlg->fields[i].edit);
+                    }
+                    SetFocus(g_editDlg->isNew && g_editDlg->working.exe.empty()
+                             ? g_editDlg->hExe : g_editDlg->hName);
+                }
                 active = true;
             }
             for (int i = 0; i < 4; ++i) if (g_togglePosition[i] >= 0.0f) {
