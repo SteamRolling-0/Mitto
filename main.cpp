@@ -3314,7 +3314,13 @@ static void PaintSettings(Canvas& cv)
                    g_accentSlider.left + hueWidth * (k + 1) / hueSteps + 1, g_accentSlider.bottom };
         FillSolid(cv, hr, HueColor(360.0 * k / hueSteps));
     }
-    StrokeRoundRect(cv, g_accentSlider, Sf(6), 1.0f, T.line);
+    // Rounded end caps make the spectrum read as one polished pill-shaped control.
+    float trackCy = (g_accentSlider.top + g_accentSlider.bottom) * 0.5f;
+    float trackRadius = (g_accentSlider.bottom - g_accentSlider.top) * 0.5f;
+    FillCircle(cv, g_accentSlider.left + trackRadius, trackCy, trackRadius, HueColor(0.0));
+    FillCircle(cv, g_accentSlider.right - trackRadius, trackCy, trackRadius,
+               HueColor(360.0 * (hueSteps - 1) / hueSteps));
+    StrokeRoundRect(cv, g_accentSlider, trackRadius, 1.0f, T.line);
     COLORREF cc = FromDw((DWORD)g_set.customAccent);
     double hue = HueFromColor(cc);
     int markerOffset = (int)((g_accentSlider.right - g_accentSlider.left) * hue / 360.0 + 0.5);
