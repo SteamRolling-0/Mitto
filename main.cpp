@@ -3780,7 +3780,9 @@ static void BuildEditDlg(HWND h, EditDlgState* st)
 static void PaintEditDlg(HWND h, EditDlgState* st, Canvas& cv)
 {
     RECT all = { 0, 0, st->width, st->height };
-    FillSolid(cv, all, T.card);
+    DropShadow(cv, all, Sf(16), Sf(34), S(14), 150);
+    FillRoundRect(cv, all, Sf(18), T.card);
+    StrokeRoundRect(cv, all, Sf(18), 1.0f, T.line);
     const int pad = S(28);
     RECT t = { pad, S(20), st->width - S(80), S(56) };
     Text(cv, st->isNew ? L"Add a game" : L"Edit game", t, g_fH1, T.text, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
@@ -4086,6 +4088,22 @@ static void PaintEditOverlay(Canvas& cv)
     RECT local = { 0, 0, st->width, st->height };
     Canvas sheet(NULL, local, st->x, st->y);
     if (!sheet.px || !cv.px) return;
+    // Seed the off-screen panel with the already-dimmed launcher pixels so
+    // rounded corners and the shadow blend cleanly into the real backdrop.
+    RECT overlap = {
+        std::max(st->x, cv.ox), std::max(st->y, cv.oy),
+        std::min(st->x + st->width, cv.ox + cv.w),
+        std::min(st->y + st->height, cv.oy + cv.h)
+    };
+    if (overlap.right > overlap.left && overlap.bottom > overlap.top)
+    {
+        for (int y = overlap.top; y < overlap.bottom; ++y)
+        {
+            DWORD* dst = sheet.px + (size_t)(y - st->y) * sheet.w + (overlap.left - st->x);
+            DWORD* src = cv.px + (size_t)(y - cv.oy) * cv.w + (overlap.left - cv.ox);
+            memcpy(dst, src, (size_t)(overlap.right - overlap.left) * sizeof(DWORD));
+        }
+    }
     PaintEditDlg(g_hMain, st, sheet);
     RECT dst = {
         std::max(st->x, cv.ox), std::max(st->y, cv.oy),
