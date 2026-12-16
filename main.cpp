@@ -3298,12 +3298,12 @@ static RECT SheetRect(int w, int h)
     // Ease out smoothly: a small, restrained scale-up with no sliding panel effect.
     float inv = 1.0f - p;
     float ease = 1.0f - inv * inv * inv;
-    float scale = 0.965f + 0.035f * ease;
+    float scale = 0.90f + 0.10f * ease;
     w = (int)(w * scale);
     h = (int)(h * scale);
     h = std::min(h, (int)(c.bottom - c.top) - S(40));
     int cx = (c.left + c.right) / 2;
-    int cy = (c.top + c.bottom) / 2 + (int)((1.0f - ease) * S(12));
+    int cy = (c.top + c.bottom) / 2 + (int)((1.0f - ease) * S(18));
     RECT r = { cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2 };
     return r;
 }
@@ -3527,10 +3527,16 @@ static void PaintScene(Canvas& cv)
         int backdropOpacity = (int)(255.0f * g_overlayProgress);
         FillRoundRect(cv, all, 0.0f, T.base, backdropOpacity,
                       Mix(T.base, T.side, g_set.theme == 0 ? 0.42 : 0.18), 2);
+        // Render the complete settings sheet, then composite it over the backdrop
+        // using the same progress value so its shadow, controls and text all fade in.
+        std::vector<DWORD> underlay(cv.px, cv.px + (size_t)cv.w * cv.h);
         g_hots.clear();
         g_tipText.clear();
         AddHot(all, H_OV_BG, 0, false);
         PaintSettings(cv);
+        int opacity = (int)(255.0f * g_overlayProgress);
+        for (size_t i = 0; i < underlay.size(); ++i)
+            cv.px[i] = ToDw(Mix(FromDw(underlay[i]), FromDw(cv.px[i]), opacity / 255.0));
     }
     else if (g_overlay != OV_NONE)
     {
@@ -4127,13 +4133,14 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
     if (y + h > work.bottom) y = work.bottom - h;
     if (x < work.left) x = work.left;
     if (y < work.top) y = work.top;
-    // Start slightly smaller and transparent, then fade and gently scale into place.
-    int startW = (int)(w * 0.965f), startH = (int)(h * 0.965f);
+    // A more noticeable but restrained 10% scale-up, with a real opacity fade.
+    const int frames = 24;
+    int startW = (int)(w * 0.90f), startH = (int)(h * 0.90f);
     SetWindowPos(dlg, NULL, x + (w - startW) / 2, y + (h - startH) / 2,
-                 startW, startH, SWP_NOZORDER | SWP_FRAMECHANGED);
+                 startW, startH, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+    SetLayeredWindowAttributes(dlg, 0, 0, LWA_ALPHA);
 
     EnableWindow(owner, FALSE);
-    const int frames = 16;
     for (int frame = 0; frame <= frames; ++frame)
     {
         float t = (float)frame / (float)frames;
@@ -4142,11 +4149,11 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
         int cw = startW + (int)((w - startW) * ease);
         int ch = startH + (int)((h - startH) * ease);
         int cx = x + (w - cw) / 2, cy = y + (h - ch) / 2;
+        SetLayeredWindowAttributes(dlg, 0, (BYTE)(255.0f * ease), LWA_ALPHA);
         SetWindowPos(dlg, NULL, cx, cy, cw, ch,
                      SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        SetLayeredWindowAttributes(dlg, 0, (BYTE)(255.0f * ease), LWA_ALPHA);
         UpdateWindow(dlg);
-        Sleep(12);
+        Sleep(15);
     }
     SetLayeredWindowAttributes(dlg, 0, 255, LWA_ALPHA);
     SetWindowLongW(dlg, GWL_EXSTYLE, GetWindowLongW(dlg, GWL_EXSTYLE) & ~WS_EX_LAYERED);
@@ -5191,7 +5198,8 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             } else g_buttonHoverProgress = hoverTarget;
             if (g_themeFade > 0) { g_themeFade = std::max(0, g_themeFade - 18); active = true; }
             if (g_overlay != OV_NONE && g_overlayProgress < 1.0f) {
-                g_overlayProgress = std::min(1.0f, g_overlayProgress + 0.12f);
+                // Give the overlay enough time for the scale and opacity changes to read clearly.
+                g_overlayProgress = std::min(1.0f, g_overlayProgress + 0.035f);
                 active = true;
             }
             for (int i = 0; i < 4; ++i) if (g_togglePosition[i] >= 0.0f) {
