@@ -26,9 +26,24 @@ jobs:
         shell: pwsh
         run: |
           $installer = Join-Path $env:RUNNER_TEMP 'tdm64-gcc-4.9.2.exe'
-          $url = 'https://downloads.sourceforge.net/project/tdm-gcc/TDM-GCC%20Installer/Previous/1.1309.0/tdm64-gcc-4.9.2.exe'
-          curl.exe --fail --location --retry 3 --retry-all-errors --connect-timeout 20 --max-time 240 --output $installer $url
-          if ($LASTEXITCODE -ne 0) { throw 'Failed to download the TDM-GCC 4.9.2 64-bit installer.' }
+          $path = 'project/tdm-gcc/TDM-GCC%20Installer/Previous/1.1309.0/tdm64-gcc-4.9.2.exe'
+          $mirrors = @(
+            "https://netix.dl.sourceforge.net/$path",
+            "https://master.dl.sourceforge.net/$path",
+            "https://downloads.sourceforge.net/$path"
+          )
+          $downloaded = $false
+          foreach ($url in $mirrors) {
+            Write-Host "Trying compiler mirror: $url"
+            Remove-Item $installer -Force -ErrorAction SilentlyContinue
+            curl.exe --fail --location --retry 1 --retry-all-errors --connect-timeout 15 --max-time 120 --progress-bar --output $installer $url
+            if ($LASTEXITCODE -eq 0 -and (Test-Path $installer) -and (Get-Item $installer).Length -gt 30000000) {
+              $downloaded = $true
+              break
+            }
+            Write-Warning "Mirror failed or returned an incomplete installer (curl exit $LASTEXITCODE)."
+          }
+          if (-not $downloaded) { throw 'All SourceForge mirrors failed to provide the TDM-GCC 4.9.2 installer.' }
           $expected = '1726812a66c7198596be65c0c263f9e40cebd33635c98ba3e553f427bfb29bba'
           $actual = (Get-FileHash -Path $installer -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actual -ne $expected) {
@@ -57,6 +72,91 @@ jobs:
             throw "Expected x86_64-w64-mingw32 but found $target"
           }
 
+      - name: Generate Mitto executable icon
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          function Mix-Color([System.Drawing.Color]$a, [System.Drawing.Color]$b, [double]$t) {
+            return [System.Drawing.Color]::FromArgb(
+              [int]($a.R*(1-$t)+$b.R*$t), [int]($a.G*(1-$t)+$b.G*$t), [int]($a.B*(1-$t)+$b.B*$t))
+          }
+          function New-RoundPath([float]$x,[float]$y,[float]$w,[float]$h,[float]$r) {
+            $p = New-Object System.Drawing.Drawing2D.GraphicsPath
+            $d = 2*$r
+            $p.AddArc($x,$y,$d,$d,180,90); $p.AddArc($x+$w-$d,$y,$d,$d,270,90)
+            $p.AddArc($x+$w-$d,$y+$h-$d,$d,$d,0,90); $p.AddArc($x,$y+$h-$d,$d,$d,90,90)
+            $p.CloseFigure()
+            return $p
+          }
+          $n=512
+          $bmp=New-Object System.Drawing.Bitmap($n,$n,[System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+          $g=[System.Drawing.Graphics]::FromImage($bmp)
+          $g.SmoothingMode=[System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+          $g.PixelOffsetMode=[System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+          $g.Clear([System.Drawing.Color]::Transparent)
+          $bg=[System.Drawing.Color]::FromArgb(255,11,20,37)
+          $accent=[System.Drawing.Color]::FromArgb(255,88,91,216)
+          $tile=New-RoundPath 1 1 510 510 118
+          $g.FillPath((New-Object System.Drawing.SolidBrush($bg)),$tile)
+          $border=Mix-Color $accent ([System.Drawing.Color]::FromArgb(255,82,105,135)) 0.68
+          $pen=New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(52,$border.R,$border.G,$border.B),6)
+          $g.DrawPath($pen,$tile)
+          function P([float]$x,[float]$y) { return [System.Drawing.PointF]::new($x*512,$y*512) }
+          function Poly($graphics,[object[]]$coords,[System.Drawing.Color]$color) {
+            $points=New-Object 'System.Collections.Generic.List[System.Drawing.PointF]'
+            for($i=0;$i -lt $coords.Count;$i+=2){$points.Add((P $coords[$i] $coords[$i+1]))}
+            $brush=New-Object System.Drawing.SolidBrush($color)
+            $graphics.FillPolygon($brush,$points.ToArray())
+            $brush.Dispose()
+          }
+          $face=Mix-Color $accent ([System.Drawing.Color]::White) 0.10
+          $upper=Mix-Color $accent ([System.Drawing.Color]::White) 0.48
+          $lower=Mix-Color $accent ([System.Drawing.Color]::Black) 0.34
+          $deep=Mix-Color $accent ([System.Drawing.Color]::Black) 0.52
+          $poly=@(.5,.4414,.2539,.3018,.2393,.3164,.2393,.6621,.252,.6729,.3447,.6152,.3545,.5977,.3545,.4883,.4883,.5713,.5,.5791,.5117,.5713,.6455,.4883,.6455,.5977,.6553,.6152,.748,.6729,.7607,.6621,.7607,.3164,.7461,.3018)
+          Poly $g $poly ([System.Drawing.Color]::FromArgb(255,$face.R,$face.G,$face.B))
+          $top=@(.2539,.3018,.4883,.4414,.5,.4482,.5117,.4414,.7461,.3018,.5117,.4268,.5,.4336)
+          Poly $g $top ([System.Drawing.Color]::FromArgb(105,$upper.R,$upper.G,$upper.B))
+          $left=@(.2393,.5,.3545,.4883,.3545,.5977,.3447,.6152,.252,.6729)
+          $right=@(.7607,.5,.6455,.4883,.6455,.5977,.6553,.6152,.748,.6729)
+          Poly $g $left ([System.Drawing.Color]::FromArgb(68,$lower.R,$lower.G,$lower.B))
+          Poly $g $right ([System.Drawing.Color]::FromArgb(68,$lower.R,$lower.G,$lower.B))
+          $foldL=@(.3545,.4883,.5,.5791,.5,.607,.3545,.523)
+          $foldR=@(.6455,.4883,.5,.5791,.5,.607,.6455,.523)
+          Poly $g $foldL ([System.Drawing.Color]::FromArgb(58,$deep.R,$deep.G,$deep.B))
+          Poly $g $foldR ([System.Drawing.Color]::FromArgb(58,$deep.R,$deep.G,$deep.B))
+          $g.Dispose(); $tile.Dispose(); $pen.Dispose()
+          $sizes=@(16,24,32,48,64,128,256)
+          $entries=@()
+          foreach($size in $sizes) {
+            $small=New-Object System.Drawing.Bitmap($size,$size,[System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+            $sg=[System.Drawing.Graphics]::FromImage($small)
+            $sg.InterpolationMode=[System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $sg.SmoothingMode=[System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+            $sg.DrawImage($bmp,0,0,$size,$size); $sg.Dispose()
+            $ms=New-Object System.IO.MemoryStream
+            $small.Save($ms,[System.Drawing.Imaging.ImageFormat]::Png)
+            $entries+=,@{Size=$size;Bytes=$ms.ToArray()}
+            $ms.Dispose(); $small.Dispose()
+          }
+          $bmp.Dispose()
+          $out=New-Object System.IO.MemoryStream
+          $bw=New-Object System.IO.BinaryWriter($out)
+          $bw.Write([UInt16]0); $bw.Write([UInt16]1); $bw.Write([UInt16]$entries.Count)
+          $offset=6+16*$entries.Count
+          foreach($e in $entries) {
+            $dim=if($e.Size -eq 256){[byte]0}else{[byte]$e.Size}
+            $bw.Write($dim); $bw.Write($dim); $bw.Write([byte]0); $bw.Write([byte]0)
+            $bw.Write([UInt16]1); $bw.Write([UInt16]32); $bw.Write([UInt32]$e.Bytes.Length)
+            $bw.Write([UInt32]$offset); $offset+=$e.Bytes.Length
+          }
+          foreach($e in $entries){$bw.Write($e.Bytes)}
+          [System.IO.File]::WriteAllBytes('mitto.ico',$out.ToArray())
+          $bw.Dispose(); $out.Dispose()
+          Set-Content -Path mitto.rc -Value '1 ICON "mitto.ico"' -Encoding ASCII
+          windres.exe mitto.rc -O coff -o mitto_resource.o
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to compile the Mitto executable icon resource.' }
+
       - name: Compile source (C++11)
         shell: pwsh
         run: |
@@ -68,7 +168,7 @@ jobs:
       - name: Link Windows executable
         shell: pwsh
         run: |
-          & g++.exe main.o -o Mitto.exe -static-libgcc -mwindows -std=c++11 -lcomctl32 -lcomdlg32 -lgdi32 -lshell32
+          & g++.exe main.o mitto_resource.o -o Mitto.exe -static-libgcc -mwindows -std=c++11 -lcomctl32 -lcomdlg32 -lgdi32 -lshell32
           if ($LASTEXITCODE -ne 0) {
             throw "Linking failed with exit code $LASTEXITCODE"
           }
