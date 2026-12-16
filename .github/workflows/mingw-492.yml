@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -79,3 +79,15 @@ jobs:
             throw 'Build reported success but Mitto.exe was not produced.'
           }
           Get-Item 'Mitto.exe' | Select-Object Name, Length
+
+      - name: Publish Mitto 1.0.0 release
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, 'Prepare Mitto 1.0.0 release build')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: Mitto 1.0.0
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+          files: Mitto.exe
