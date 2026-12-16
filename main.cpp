@@ -5336,7 +5336,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                     panel.top = g_editDlg->y;
                     panel.right = panel.left + g_editDlg->width;
                     panel.bottom = panel.top + g_editDlg->height;
-                    margin = S(16);
+                    margin = S(56);
                 }
                 else
                 {
