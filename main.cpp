@@ -3608,10 +3608,10 @@ static void PaintScene(Canvas& cv)
         if (cv.px && sheet.px)
         {
             RECT overlap = {
-                std::max(paintRect.left, cv.ox),
-                std::max(paintRect.top, cv.oy),
-                std::min(paintRect.right, cv.ox + cv.w),
-                std::min(paintRect.bottom, cv.oy + cv.h)
+                std::max<LONG>(paintRect.left, (LONG)cv.ox),
+                std::max<LONG>(paintRect.top, (LONG)cv.oy),
+                std::min<LONG>(paintRect.right, (LONG)cv.ox + (LONG)cv.w),
+                std::min<LONG>(paintRect.bottom, (LONG)cv.oy + (LONG)cv.h)
             };
             if (overlap.right > overlap.left && overlap.bottom > overlap.top)
             {
