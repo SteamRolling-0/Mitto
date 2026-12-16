@@ -4050,13 +4050,9 @@ static LRESULT CALLBACK EditDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_NCACTIVATE:
         return DefWindowProcW(h, msg, wp, -1);
     case WM_NCHITTEST:
-    {
-        POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
-        ScreenToClient(h, &p);
-        // The Add/Edit dialog is intentionally fixed in place; its title area
-        // must not act as a native caption drag handle.
+        // The Add/Edit dialog is intentionally fixed in place; it has no
+        // draggable caption area.
         return HTCLIENT;
-    }
     case WM_ERASEBKGND:
         return 1;
     case WM_PAINT:
