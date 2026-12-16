@@ -4111,9 +4111,10 @@ static void PositionEditOverlay()
     {
         DlgField& f = st->fields[i];
         int editX = st->x + f.box.left + S(12);
-        int editY = st->y + f.box.top + (f.edit == st->hNotes ? S(10) : (f.box.bottom - f.box.top - g_bodyFontH) / 2);
+        int editY = st->y + f.box.top + (f.edit == st->hNotes ? S(10) : S(5));
         int editW = (f.box.right - f.box.left) - S(24);
-        int editH = f.edit == st->hNotes ? (f.box.bottom - f.box.top) - S(20) : g_bodyFontH;
+        int editH = f.edit == st->hNotes ? (f.box.bottom - f.box.top) - S(20)
+                                         : (f.box.bottom - f.box.top) - S(10);
         MoveWindow(f.edit, editX, editY, editW, editH, FALSE);
     }
 }
