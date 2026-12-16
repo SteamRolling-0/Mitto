@@ -2144,6 +2144,12 @@ static int  g_overlay = OV_NONE;
 static float g_overlayProgress = 1.0f;
 static DWORD g_overlayStartTick = 0;
 static bool g_modalShade = false;
+// The Settings entrance sheet is rasterised once, then reused for every
+// animation frame instead of rebuilding its controls and allocating a DIB.
+static std::vector<DWORD> g_settingsAnimPixels;
+static std::vector<Hot> g_settingsAnimHots;
+static RECT g_settingsAnimRect = { 0, 0, 0, 0 };
+static bool g_settingsAnimCacheValid = false;
 static unsigned g_confirmUid = 0, g_menuUid = 0;
 static std::wstring g_toast;
 static bool g_toastError = false;
@@ -3552,57 +3558,113 @@ static void PaintScene(Canvas& cv)
         g_tipText.clear();
         AddHot(all, H_OV_BG, 0, false);
 
-        // Only composite the Settings panel and its shadow. Blending the
-        // entire launcher on every 15 ms frame needlessly processed millions
-        // of pixels and made this custom-painted sheet feel less fluid.
+        // During entrance, render the expensive Settings sheet only once.
+        // Subsequent frames translate and alpha-blend the cached pixels.
         RECT client;
         GetClientRect(g_hMain, &client);
         const bool compact = g_shortH;
-        RECT panel = SheetRect(std::min(S(700), (int)(client.right - client.left) - S(24)),
-                               compact ? S(680) : S(940));
-        RECT paintRect = {
-            std::max(client.left, panel.left - S(56)),
-            std::max(client.top, panel.top - S(56)),
-            std::min(client.right, panel.right + S(56)),
-            std::min(client.bottom, panel.bottom + S(56))
-        };
-        Canvas sheet(NULL, paintRect, 0, 0);
-        if (cv.px && sheet.px)
+        int sheetW = std::min(S(700), (int)(client.right - client.left) - S(24));
+        int sheetH = compact ? S(680) : S(940);
+        RECT cvRect = { cv.ox, cv.oy, cv.ox + cv.w, cv.oy + cv.h };
+        RECT finalPanel;
+        float savedProgress = g_overlayProgress;
+        if (g_overlayProgress < 1.0f)
         {
-            RECT cvRect = { cv.ox, cv.oy, cv.ox + cv.w, cv.oy + cv.h };
-            RECT blendRect = {
-                std::max(paintRect.left, cvRect.left),
-                std::max(paintRect.top, cvRect.top),
-                std::min(paintRect.right, cvRect.right),
-                std::min(paintRect.bottom, cvRect.bottom)
-            };
-            if (blendRect.right > blendRect.left && blendRect.bottom > blendRect.top)
+            g_overlayProgress = 1.0f;
+            finalPanel = SheetRect(sheetW, sheetH);
+            g_overlayProgress = savedProgress;
+        }
+        else finalPanel = SheetRect(sheetW, sheetH);
+        RECT finalRect = {
+            std::max(client.left, finalPanel.left - S(56)),
+            std::max(client.top, finalPanel.top - S(56)),
+            std::min(client.right, finalPanel.right + S(56)),
+            std::min(client.bottom, finalPanel.bottom + S(56))
+        };
+
+        if (g_overlayProgress < 1.0f)
+        {
+            if (!g_settingsAnimCacheValid)
             {
-                // Seed only the visible overlap from the dimmed launcher.
-                for (int y = blendRect.top; y < blendRect.bottom; ++y)
+                Canvas sheet(NULL, finalRect, 0, 0);
+                if (cv.px && sheet.px)
                 {
-                    DWORD* dst = sheet.px + (size_t)(y - sheet.oy) * sheet.w + (blendRect.left - sheet.ox);
-                    DWORD* src = cv.px + (size_t)(y - cv.oy) * cv.w + (blendRect.left - cv.ox);
-                    memcpy(dst, src, (size_t)(blendRect.right - blendRect.left) * sizeof(DWORD));
-                }
-                PaintSettings(sheet);
-                int alpha = (int)(255.0f * overlayEase + 0.5f);
-                for (int y = blendRect.top; y < blendRect.bottom; ++y)
-                {
-                    DWORD* dst = cv.px + (size_t)(y - cv.oy) * cv.w + (blendRect.left - cv.ox);
-                    DWORD* src = sheet.px + (size_t)(y - sheet.oy) * sheet.w + (blendRect.left - sheet.ox);
-                    const unsigned invAlpha = 255u - (unsigned)alpha;
-                    for (int x = blendRect.left; x < blendRect.right; ++x, ++src, ++dst)
+                    RECT seed = {
+                        std::max(finalRect.left, cvRect.left),
+                        std::max(finalRect.top, cvRect.top),
+                        std::min(finalRect.right, cvRect.right),
+                        std::min(finalRect.bottom, cvRect.bottom)
+                    };
+                    if (seed.right > seed.left && seed.bottom > seed.top)
                     {
-                        // Blend packed channels without per-channel divisions.
-                        unsigned rb = (((*src & 0x00FF00FFu) * (unsigned)alpha) +
-                                       ((*dst & 0x00FF00FFu) * invAlpha)) >> 8;
-                        unsigned g = (((*src & 0x0000FF00u) * (unsigned)alpha) +
-                                      ((*dst & 0x0000FF00u) * invAlpha)) >> 8;
-                        *dst = (rb & 0x00FF00FFu) | (g & 0x0000FF00u);
+                        for (int y = seed.top; y < seed.bottom; ++y)
+                        {
+                            DWORD* dst = sheet.px + (size_t)(y - sheet.oy) * sheet.w + (seed.left - sheet.ox);
+                            DWORD* src = cv.px + (size_t)(y - cv.oy) * cv.w + (seed.left - cv.ox);
+                            memcpy(dst, src, (size_t)(seed.right - seed.left) * sizeof(DWORD));
+                        }
+                    }
+                    g_overlayProgress = 1.0f;
+                    PaintSettings(sheet);
+                    g_overlayProgress = savedProgress;
+                    g_settingsAnimRect = finalRect;
+                    g_settingsAnimPixels.assign(sheet.px, sheet.px + (size_t)sheet.w * sheet.h);
+                    g_settingsAnimHots = g_hots;
+                    g_settingsAnimCacheValid = true;
+                }
+            }
+
+            if (g_settingsAnimCacheValid && cv.px)
+            {
+                RECT currentPanel = SheetRect(sheetW, sheetH);
+                int dy = currentPanel.top - finalPanel.top;
+                g_hots = g_settingsAnimHots;
+                for (size_t i = 0; i < g_hots.size(); ++i)
+                {
+                    OffsetRect(&g_hots[i].r, 0, dy);
+                    OffsetRect(&g_hots[i].vis, 0, dy);
+                }
+                RECT destRect = {
+                    g_settingsAnimRect.left,
+                    g_settingsAnimRect.top + dy,
+                    g_settingsAnimRect.right,
+                    g_settingsAnimRect.bottom + dy
+                };
+                RECT blend = {
+                    std::max(destRect.left, cvRect.left),
+                    std::max(destRect.top, cvRect.top),
+                    std::min(destRect.right, cvRect.right),
+                    std::min(destRect.bottom, cvRect.bottom)
+                };
+                if (blend.right > blend.left && blend.bottom > blend.top)
+                {
+                    int alpha = (int)(255.0f * overlayEase + 0.5f);
+                    const unsigned invAlpha = 255u - (unsigned)alpha;
+                    int cacheW = g_settingsAnimRect.right - g_settingsAnimRect.left;
+                    for (int y = blend.top; y < blend.bottom; ++y)
+                    {
+                        size_t srcRow = (size_t)(y - destRect.top) * cacheW +
+                                        (blend.left - destRect.left);
+                        DWORD* src = &g_settingsAnimPixels[srcRow];
+                        DWORD* dst = cv.px + (size_t)(y - cv.oy) * cv.w + (blend.left - cv.ox);
+                        for (int x = blend.left; x < blend.right; ++x, ++src, ++dst)
+                        {
+                            unsigned rb = (((*src & 0x00FF00FFu) * (unsigned)alpha) +
+                                           ((*dst & 0x00FF00FFu) * invAlpha)) >> 8;
+                            unsigned g = (((*src & 0x0000FF00u) * (unsigned)alpha) +
+                                          ((*dst & 0x0000FF00u) * invAlpha)) >> 8;
+                            *dst = (rb & 0x00FF00FFu) | (g & 0x0000FF00u);
+                        }
                     }
                 }
             }
+        }
+        else
+        {
+            g_settingsAnimCacheValid = false;
+            g_settingsAnimPixels.clear();
+            g_settingsAnimHots.clear();
+            PaintSettings(cv);
         }
     }
     else if (g_overlay != OV_NONE)
@@ -4644,6 +4706,9 @@ static void OpenSettings()
 {
     g_overlay = OV_SETTINGS;
     g_overlayProgress = 0.0f;
+    g_settingsAnimCacheValid = false;
+    g_settingsAnimPixels.clear();
+    g_settingsAnimHots.clear();
     g_overlayStartTick = GetTickCount();
     SetTimer(g_hMain, TIMER_ANIM, 10, NULL);
     ShowWindow(g_hSearch, SW_HIDE);
@@ -4654,6 +4719,9 @@ static void OpenSettings()
 static void CloseOverlay()
 {
     g_overlay = OV_NONE;
+    g_settingsAnimCacheValid = false;
+    g_settingsAnimPixels.clear();
+    g_settingsAnimHots.clear();
     g_confirmUid = 0;
     UpdateSearchVisibility();
     Repaint();
