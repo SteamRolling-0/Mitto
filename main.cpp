@@ -3522,7 +3522,9 @@ static void PaintScene(Canvas& cv)
         // Settings is a separate, fully opaque surface.
         RECT all;
         GetClientRect(g_hMain, &all);
-        int backdropOpacity = (int)(255.0f * g_overlayProgress);
+        float overlayInv = 1.0f - g_overlayProgress;
+        float overlayEase = 1.0f - overlayInv * overlayInv * overlayInv;
+        int backdropOpacity = (int)(255.0f * overlayEase);
         FillRoundRect(cv, all, 0.0f, T.base, backdropOpacity,
                       Mix(T.base, T.side, g_set.theme == 0 ? 0.42 : 0.18), 2);
         // Render the complete settings sheet, then composite it over the backdrop
@@ -3532,7 +3534,7 @@ static void PaintScene(Canvas& cv)
         g_tipText.clear();
         AddHot(all, H_OV_BG, 0, false);
         PaintSettings(cv);
-        int opacity = (int)(255.0f * g_overlayProgress);
+        int opacity = (int)(255.0f * overlayEase);
         for (size_t i = 0; i < underlay.size(); ++i)
             cv.px[i] = ToDw(Mix(FromDw(underlay[i]), FromDw(cv.px[i]), opacity / 255.0));
     }
@@ -4133,16 +4135,8 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
     if (y < work.top) y = work.top;
     // Match Settings: fade the finished dialog in while the whole window
     // rises gently into place. Never resize or clip the cover and controls.
-    const int frames = 30;
+    const int frames = 20; // 20 x 15 ms = same 300 ms duration as Settings
     const int startY = y + S(8);
-    std::vector<HWND> layeredChildren;
-    for (HWND child = GetWindow(dlg, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
-    {
-        LONG ex = GetWindowLongW(child, GWL_EXSTYLE);
-        SetWindowLongW(child, GWL_EXSTYLE, ex | WS_EX_LAYERED);
-        SetLayeredWindowAttributes(child, 0, 0, LWA_ALPHA);
-        layeredChildren.push_back(child);
-    }
     SetWindowPos(dlg, NULL, x, startY, w, h,
                  SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
     SetLayeredWindowAttributes(dlg, 0, 0, LWA_ALPHA);
@@ -4156,23 +4150,13 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
         float ease = 1.0f - inv * inv * inv;
         int currentY = startY - (int)(S(8) * ease);
         SetLayeredWindowAttributes(dlg, 0, (BYTE)(255.0f * ease), LWA_ALPHA);
-        for (size_t i = 0; i < layeredChildren.size(); ++i)
-            SetLayeredWindowAttributes(layeredChildren[i], 0, (BYTE)(255.0f * ease), LWA_ALPHA);
         SetWindowPos(dlg, NULL, x, currentY, w, h,
                      SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
         UpdateWindow(dlg);
         Sleep(15);
     }
-    SetLayeredWindowAttributes(dlg, 0, 255, LWA_ALPHA);
-    for (size_t i = 0; i < layeredChildren.size(); ++i)
-    {
-        SetLayeredWindowAttributes(layeredChildren[i], 0, 255, LWA_ALPHA);
-        SetWindowLongW(layeredChildren[i], GWL_EXSTYLE,
-                       GetWindowLongW(layeredChildren[i], GWL_EXSTYLE) & ~WS_EX_LAYERED);
-    }
-    SetWindowLongW(dlg, GWL_EXSTYLE, GetWindowLongW(dlg, GWL_EXSTYLE) & ~WS_EX_LAYERED);
-    SetWindowPos(dlg, NULL, x, y, w, h,
-                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    // Keep the top-level window layered at full opacity until it is destroyed.
+    // Toggling WS_EX_LAYERED off here caused the end-of-animation flash.
     SetForegroundWindow(dlg);
     SetFocus(isNew && game.exe.empty() ? st.hExe : st.hName);
 
@@ -5213,7 +5197,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             if (g_themeFade > 0) { g_themeFade = std::max(0, g_themeFade - 18); active = true; }
             if (g_overlay != OV_NONE && g_overlayProgress < 1.0f) {
                 // Give the overlay enough time for the scale and opacity changes to read clearly.
-                g_overlayProgress = std::min(1.0f, g_overlayProgress + 0.035f);
+                g_overlayProgress = std::min(1.0f, g_overlayProgress + 0.05f);
                 active = true;
             }
             for (int i = 0; i < 4; ++i) if (g_togglePosition[i] >= 0.0f) {
