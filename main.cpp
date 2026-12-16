@@ -5273,6 +5273,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             }
             if (id == IDOK) { DlgCommand(h, g_editDlg, DB_SAVE); return 0; }
             if (id == IDCANCEL) { CloseEditOverlay(false); return 0; }
+            return 0; // ignore launcher commands while the editor is modal
         }
         if (id == 101 && HIWORD(wp) == EN_CHANGE)
         {
