@@ -3295,15 +3295,13 @@ static RECT SheetRect(int w, int h)
     float p = g_overlayProgress;
     if (p < 0.0f) p = 0.0f;
     if (p > 1.0f) p = 1.0f;
-    // Match the Add/Edit dialog: a centred, gentle 6% pop with no directional movement.
+    // Keep every setting control at its final size; only the complete sheet
+    // eases upward a few pixels while its contents fade in.
     float inv = 1.0f - p;
     float ease = 1.0f - inv * inv * inv;
-    float scale = 0.94f + 0.06f * ease;
-    w = (int)(w * scale);
-    h = (int)(h * scale);
     h = std::min(h, (int)(c.bottom - c.top) - S(40));
     int cx = (c.left + c.right) / 2;
-    int cy = (c.top + c.bottom) / 2;
+    int cy = (c.top + c.bottom) / 2 + (int)((1.0f - ease) * S(8));
     RECT r = { cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2 };
     return r;
 }
@@ -4133,16 +4131,21 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
     if (y + h > work.bottom) y = work.bottom - h;
     if (x < work.left) x = work.left;
     if (y < work.top) y = work.top;
-    // Keep the dialog and its child controls at their final size throughout.
-    // The expanding rounded region supplies the pop effect without relaying out
-    // the cover image or controls; layered alpha fades the complete window in.
+    // Match Settings: fade the finished dialog in while the whole window
+    // rises gently into place. Never resize or clip the cover and controls.
     const int frames = 30;
-    SetWindowPos(dlg, NULL, x, y, w, h,
+    const int startY = y + S(8);
+    std::vector<HWND> layeredChildren;
+    for (HWND child = GetWindow(dlg, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
+    {
+        LONG ex = GetWindowLongW(child, GWL_EXSTYLE);
+        SetWindowLongW(child, GWL_EXSTYLE, ex | WS_EX_LAYERED);
+        SetLayeredWindowAttributes(child, 0, 0, LWA_ALPHA);
+        layeredChildren.push_back(child);
+    }
+    SetWindowPos(dlg, NULL, x, startY, w, h,
                  SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
     SetLayeredWindowAttributes(dlg, 0, 0, LWA_ALPHA);
-    HRGN reveal = CreateRoundRectRgn(w / 2, h / 2, w / 2 + 1, h / 2 + 1,
-                                     S(24), S(24));
-    if (reveal) SetWindowRgn(dlg, reveal, TRUE);
 
     EnableWindow(owner, FALSE);
     ShowWindow(dlg, SW_SHOWNOACTIVATE);
@@ -4151,18 +4154,22 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
         float t = (float)frame / (float)frames;
         float inv = 1.0f - t;
         float ease = 1.0f - inv * inv * inv;
-        float scale = 0.94f + 0.06f * ease;
-        int rw = (int)(w * scale), rh = (int)(h * scale);
-        int left = (w - rw) / 2, top = (h - rh) / 2;
-        HRGN frameRegion = CreateRoundRectRgn(left, top, left + rw + 1, top + rh + 1,
-                                              S(24), S(24));
-        if (frameRegion) SetWindowRgn(dlg, frameRegion, TRUE);
+        int currentY = startY - (int)(S(8) * ease);
         SetLayeredWindowAttributes(dlg, 0, (BYTE)(255.0f * ease), LWA_ALPHA);
+        for (size_t i = 0; i < layeredChildren.size(); ++i)
+            SetLayeredWindowAttributes(layeredChildren[i], 0, (BYTE)(255.0f * ease), LWA_ALPHA);
+        SetWindowPos(dlg, NULL, x, currentY, w, h,
+                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
         UpdateWindow(dlg);
         Sleep(15);
     }
-    SetWindowRgn(dlg, NULL, TRUE);
     SetLayeredWindowAttributes(dlg, 0, 255, LWA_ALPHA);
+    for (size_t i = 0; i < layeredChildren.size(); ++i)
+    {
+        SetLayeredWindowAttributes(layeredChildren[i], 0, 255, LWA_ALPHA);
+        SetWindowLongW(layeredChildren[i], GWL_EXSTYLE,
+                       GetWindowLongW(layeredChildren[i], GWL_EXSTYLE) & ~WS_EX_LAYERED);
+    }
     SetWindowLongW(dlg, GWL_EXSTYLE, GetWindowLongW(dlg, GWL_EXSTYLE) & ~WS_EX_LAYERED);
     SetWindowPos(dlg, NULL, x, y, w, h,
                  SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
