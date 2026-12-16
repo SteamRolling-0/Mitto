@@ -2192,25 +2192,30 @@ static void ApplyTheme()
 static void ApplyMainWindowGlass()
 {
     if (!g_hMain) return;
-    LONG_PTR ex = GetWindowLongPtrW(g_hMain, GWL_EXSTYLE);
-    if (g_set.acrylic) {
-        SetWindowLongPtrW(g_hMain, GWL_EXSTYLE, ex | WS_EX_LAYERED);
-        BYTE alpha = (BYTE)ClampI(255 - g_set.glassOpacity * 65 / 100, 190, 255);
-        SetLayeredWindowAttributes(g_hMain, 0, alpha, LWA_ALPHA);
-        typedef BOOL (WINAPI *SetCompositionAttributeFn)(HWND, void*);
-        struct AccentPolicy { int state, flags; DWORD gradient; int animation; };
-        struct CompositionData { int attribute; void* data; SIZE_T size; };
-        HMODULE user = GetModuleHandleW(L"user32.dll");
-        SetCompositionAttributeFn fn = user ? (SetCompositionAttributeFn)GetProcAddress(user, "SetWindowCompositionAttribute") : NULL;
-        if (fn) {
-            AccentPolicy policy = { 4, 2, g_set.theme == 0 ? 0xCC101218 : 0xCCF4F5F8, 0 };
-            CompositionData data = { 19, &policy, sizeof(policy) };
-            fn(g_hMain, &data);
-        }
-    } else {
-        SetWindowLongPtrW(g_hMain, GWL_EXSTYLE, ex & ~WS_EX_LAYERED);
-        RedrawWindow(g_hMain, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME);
+
+    // Do not use WS_EX_LAYERED / SetLayeredWindowAttributes here: that applies
+    // alpha to every pixel in the HWND, including the opaque Settings sheet.
+    // Windows' acrylic backdrop is attached to the launcher HWND only; the
+    // Settings sheet is painted afterward as a fully opaque surface.
+    typedef BOOL (WINAPI *SetCompositionAttributeFn)(HWND, void*);
+    struct AccentPolicy { int state, flags; DWORD gradient; int animation; };
+    struct CompositionData { int attribute; void* data; SIZE_T size; };
+    HMODULE user = GetModuleHandleW(L"user32.dll");
+    SetCompositionAttributeFn fn = user ? (SetCompositionAttributeFn)GetProcAddress(user, "SetWindowCompositionAttribute") : NULL;
+    if (fn) {
+        COLORREF tint = g_set.theme == 0 ? RGB(0x10,0x12,0x18) : RGB(0xF4,0xF5,0xF8);
+        // Keep the tint fairly dense to avoid the washed-out / overexposed look.
+        // The slider now adjusts backdrop translucency, not the whole window.
+        BYTE alpha = (BYTE)ClampI(246 - (g_set.glassOpacity * 38 / 100), 208, 246);
+        DWORD gradient = ((DWORD)alpha << 24) |
+                         ((DWORD)GetRValue(tint) << 16) |
+                         ((DWORD)GetGValue(tint) << 8) |
+                         (DWORD)GetBValue(tint);
+        AccentPolicy policy = { g_set.acrylic ? 4 : 0, 2, gradient, 0 };
+        CompositionData data = { 19, &policy, sizeof(policy) };
+        fn(g_hMain, &data);
     }
+    RedrawWindow(g_hMain, NULL, NULL, RDW_INVALIDATE | RDW_FRAME);
 }
 
 static void UpdateWindowIcon()
@@ -2509,7 +2514,10 @@ static void UpdateSearchVisibility()
 
 static void PaintTitleBar(Canvas& cv)
 {
-    FillSolid(cv, g_rcTitle, T.side);
+    FillRoundRect(cv, g_rcTitle, 0.0f, Mix(T.side, C_WHITE, g_set.theme == 0 ? 0.055 : 0.025),
+                  255, T.side, 2);
+    HLine(cv, g_rcTitle.left, g_rcTitle.right, g_rcTitle.bottom - 1,
+          Mix(T.line, C_WHITE, g_set.theme == 0 ? 0.12 : 0.18));
     int logo = S(24);
     DrawLogo(cv, g_rail ? (g_rcSide.right - logo) / 2 : S(16), (S(TITLE_H) - logo) / 2, logo);
     if (!g_rail)
@@ -2608,7 +2616,8 @@ static void SetTip(const RECT& anchor, const std::wstring& text)
 // Compact sidebar: icons only, with tooltips.
 static void PaintRail(Canvas& cv)
 {
-    FillSolid(cv, g_rcSide, T.side);
+    FillRoundRect(cv, g_rcSide, 0.0f, T.side, 255,
+                  Mix(T.side, C_WHITE, g_set.theme == 0 ? 0.045 : 0.035), 2);
     int cx = (g_rcSide.left + g_rcSide.right) / 2;
     int y = g_rcSide.top + S(10);
 
@@ -2851,7 +2860,8 @@ static void PaintCard(Canvas& cv, const GridGeom& G, const RECT& cover, const Ga
 
 static void PaintGrid(Canvas& cv)
 {
-    FillSolid(cv, g_rcGrid, T.base);
+    FillRoundRect(cv, g_rcGrid, 0.0f, T.base, 255,
+                  Mix(T.base, C_WHITE, g_set.theme == 0 ? 0.035 : 0.045), 2);
     GridGeom G = ComputeGrid();
     g_gridCols = G.cols;
 
@@ -5020,7 +5030,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             SetCapture(h);
             int width = g_glassOpacitySlider.right - g_glassOpacitySlider.left;
             if (width > 0) g_set.glassOpacity = ClampI((p.x - g_glassOpacitySlider.left) * 100 / width, 0, 100);
-            ApplyTheme();
+            ApplyMainWindowGlass();
             Repaint();
             return 0;
         }
