@@ -4121,6 +4121,11 @@ static void PositionEditOverlay()
         // Repaint the native EDIT immediately whenever its animated position
         // changes. Moving it with repaint disabled leaves stale pixels from its
         // previous location until focus or typing causes another paint.
+        // Give EDIT enough vertical room for its complete font metrics and
+        // native internal leading; a font-height-sized window clips its erase
+        // and text bands on some Windows builds.
+        if (f.edit != st->hNotes)
+            editH = (f.box.bottom - f.box.top) - S(10);
         MoveWindow(f.edit, editX, editY, editW, editH, TRUE);
     }
 }
@@ -4232,6 +4237,17 @@ static void CloseEditOverlay(bool save)
 
 static LRESULT CALLBACK EditControlSubProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
+    // Native EDIT controls can leave themed/transparent erase bands behind
+    // when hosted over the alpha-composited custom dialog. Paint their entire
+    // client area ourselves with the exact field colour before every text paint.
+    if (msg == WM_ERASEBKGND)
+    {
+        HDC dc = (HDC)wp;
+        RECT rc;
+        GetClientRect(h, &rc);
+        FillRect(dc, &rc, g_brBase ? g_brBase : (HBRUSH)GetStockObject(BLACK_BRUSH));
+        return 1;
+    }
     if (msg == WM_KEYDOWN && g_editDlg)
     {
         int id = GetDlgCtrlID(h);
