@@ -1318,46 +1318,61 @@ static void DrawLogo(Canvas& cv, int x, int y, int size)
     const float s = (float)size;
     RECT tile = { x, y, x + size, y + size };
 
-    // Restrained dark tile with a little separation from the window surface.
-    FillRoundRect(cv, tile, s * 0.24f,
-                  RGB(0x0D,0x15,0x23), 255, RGB(0x07,0x0C,0x15), 1);
+    // Deep graphite-blue enamel tile, with a quiet inner rim.
+    FillRoundRect(cv, tile, s * 0.23f,
+                  RGB(0x0C,0x14,0x22), 255, RGB(0x13,0x25,0x3B), 2);
+    RECT rim = { x+(int)(s*0.035f), y+(int)(s*0.035f),
+                 x+size-(int)(s*0.035f), y+size-(int)(s*0.035f) };
+    StrokeRoundRect(cv, rim, s*0.205f, std::max(0.55f,s*0.009f),
+                    RGB(0x65,0x9B,0xD0), 32);
 
-    // The mark is a continuous-feeling ribbon rather than a filled-in block M.
-    // Its open counters and rising centre give it a lighter, more ownable shape.
-    const float ax = x + s * 0.285f;
-    const float ay = y + s * 0.705f;
-    const float bx = x + s * 0.285f;
-    const float by = y + s * 0.305f;
-    const float cx = x + s * 0.485f;
-    const float cy = y + s * 0.605f;
-    const float dx = x + s * 0.715f;
-    const float dy = y + s * 0.305f;
-    const float ex = x + s * 0.715f;
-    const float ey = y + s * 0.705f;
-    const float w = std::max(1.8f, s * 0.112f);
+    // A bespoke, broad M with tapered shoulders and a deep, precise valley.
+    // The layered faces make it feel like a small piece of machined enamel.
+    const float p[24] = {
+        x+s*0.185f, y+s*0.715f,
+        x+s*0.185f, y+s*0.285f,
+        x+s*0.365f, y+s*0.285f,
+        x+s*0.500f, y+s*0.455f,
+        x+s*0.635f, y+s*0.285f,
+        x+s*0.815f, y+s*0.285f,
+        x+s*0.815f, y+s*0.715f,
+        x+s*0.655f, y+s*0.715f,
+        x+s*0.655f, y+s*0.505f,
+        x+s*0.500f, y+s*0.665f,
+        x+s*0.345f, y+s*0.505f,
+        x+s*0.345f, y+s*0.715f
+    };
+    float shade[24], body[24], face[24];
+    for (int i=0; i<24; i+=2) {
+        shade[i]=p[i]; shade[i+1]=p[i+1]+s*0.035f;
+        body[i]=p[i]; body[i+1]=p[i+1]+s*0.018f;
+        face[i]=p[i]; face[i+1]=p[i+1];
+    }
+    FillPolygon(cv, shade, 12, RGB(0x02,0x06,0x0D), 190);
+    FillPolygon(cv, body, 12, RGB(0x05,0x3A,0x70), 255);
+    FillPolygon(cv, face, 12, RGB(0x20,0x75,0xC5), 255);
 
-    // Soft offset shadow, then a narrow blue underside for subtle depth.
-    Line(cv, ax, ay + s*0.025f, bx, by + s*0.025f, w + s*0.025f, RGB(0x02,0x06,0x0D), 170);
-    Line(cv, bx, by + s*0.025f, cx, cy + s*0.025f, w + s*0.025f, RGB(0x02,0x06,0x0D), 170);
-    Line(cv, cx, cy + s*0.025f, dx, dy + s*0.025f, w + s*0.025f, RGB(0x02,0x06,0x0D), 170);
-    Line(cv, dx, dy + s*0.025f, ex, ey + s*0.025f, w + s*0.025f, RGB(0x02,0x06,0x0D), 170);
+    // Upper enamel catches the light; the lower plane stays richer and deeper.
+    const float upper[16] = {
+        x+s*0.198f,y+s*0.300f, x+s*0.360f,y+s*0.300f,
+        x+s*0.500f,y+s*0.475f, x+s*0.640f,y+s*0.300f,
+        x+s*0.802f,y+s*0.300f, x+s*0.802f,y+s*0.355f,
+        x+s*0.650f,y+s*0.355f, x+s*0.500f,y+s*0.535f
+    };
+    FillPolygon(cv, upper, 8, RGB(0x65,0xB5,0xF7), 210);
 
-    Line(cv, ax, ay + s*0.010f, bx, by + s*0.010f, w + s*0.012f, RGB(0x075,0x42,0x78), 235);
-    Line(cv, bx, by + s*0.010f, cx, cy + s*0.010f, w + s*0.012f, RGB(0x075,0x42,0x78), 235);
-    Line(cv, cx, cy + s*0.010f, dx, dy + s*0.010f, w + s*0.012f, RGB(0x075,0x42,0x78), 235);
-    Line(cv, dx, dy + s*0.010f, ex, ey + s*0.010f, w + s*0.012f, RGB(0x075,0x42,0x78), 235);
+    // Fine bevel facets along the inner diagonals give the M a raised edge.
+    Line(cv,x+s*0.365f,y+s*0.302f,x+s*0.493f,y+s*0.463f,
+         std::max(0.7f,s*0.014f),RGB(0xC4,0xE5,0xFF),175);
+    Line(cv,x+s*0.635f,y+s*0.302f,x+s*0.507f,y+s*0.463f,
+         std::max(0.7f,s*0.014f),RGB(0xC4,0xE5,0xFF),175);
+    Line(cv,x+s*0.205f,y+s*0.300f,x+s*0.205f,y+s*0.675f,
+         std::max(0.6f,s*0.010f),RGB(0xA7,0xD6,0xFF),125);
 
-    // Crisp blue face. Rounded line ends keep the silhouette clean at 24px.
-    Line(cv, ax, ay, bx, by, w, RGB(0x42,0xA0,0xF2));
-    Line(cv, bx, by, cx, cy, w, RGB(0x42,0xA0,0xF2));
-    Line(cv, cx, cy, dx, dy, w, RGB(0x42,0xA0,0xF2));
-    Line(cv, dx, dy, ex, ey, w, RGB(0x42,0xA0,0xF2));
-
-    // A restrained highlight on the upper left edge adds a touch of lift.
-    Line(cv, x+s*0.292f, y+s*0.315f, x+s*0.292f, y+s*0.455f,
-         std::max(0.6f,s*0.012f), RGB(0xC5,0xE5,0xFF), 105);
-}
-// ===========================================================================
+    // A soft restrained glow sits behind the centre, not around the whole tile.
+    Line(cv,x+s*0.500f,y+s*0.485f,x+s*0.500f,y+s*0.625f,
+         std::max(1.0f,s*0.025f),RGB(0x2D,0x91,0xF0),55);
+}// ===========================================================================
 // Fonts, window frame helpers
 // ===========================================================================
 
