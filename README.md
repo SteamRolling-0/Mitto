@@ -3,7 +3,7 @@
 <div align="center">
   <img src="assets/mitto-logo.svg" width="112" height="112" alt="Mitto logo">
   <h1>Mitto</h1>
-  <p><strong>A refined home for your PC game library.</strong></p>
+  <p><strong>A home for your PC game library.</strong></p>
   <p>Organize, customize, and launch your games from one simple desktop app.</p>
   <p>
     <a href="https://github.com/SteamRolling-0/Mitto/releases/latest">Download latest release</a>
