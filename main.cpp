@@ -560,7 +560,7 @@ static bool SaveGames()
     }
     if (!WriteWholeFile(g_dataPath, out.str()))
     {
-        ShowToast(L"Couldn't save your library - is the launcher's folder writable?", true);
+        ShowToast(L"Mitto couldn't save your library. Check that the application folder is writable.", true);
         return false;
     }
     return true;
@@ -2868,7 +2868,7 @@ static void PaintGrid(Canvas& cv)
             RECT t1 = { zone.left, zone.top + S(122), zone.right, zone.top + S(154) };
             Text(cv, L"Build your library", t1, g_fH1, T.text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             RECT t2 = { zone.left + S(30), zone.top + S(156), zone.right - S(30), zone.top + S(198) };
-            Text(cv, L"Drop a game's .exe anywhere on this window, or browse for one. Covers are made automatically.",
+            Text(cv, L"Add a game by dropping its executable here or browsing for it. Cover artwork is generated automatically.",
                  t2, g_fBody, T.muted, DT_CENTER | DT_WORDBREAK);
             RECT b = { cx - S(96), zone.top + S(214), cx + S(96), zone.top + S(256) };
             Button(cv, b, L"Browse for a game", BS_ACCENT, H_EMPTY_ADD);
@@ -2881,7 +2881,7 @@ static void PaintGrid(Canvas& cv)
             Text(cv, searching ? L"No games match your search" : L"Nothing here yet", t1, g_fH1, T.text,
                  DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
             RECT t2 = { g_rcGrid.left + S(20), cy + S(40), g_rcGrid.right - S(20), cy + S(62) };
-            Text(cv, searching ? L"Try a different name, genre or developer." : L"Games will show up here as you play and star them.",
+            Text(cv, searching ? L"Try another title, genre or developer." : L"Your games will appear here once they have been added to your library.",
                  t2, g_fBody, T.muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
             if (searching)
             {
@@ -3065,7 +3065,7 @@ static int PaintGamePanel(Canvas& cv, const Game& g, int top, const RECT& clip)
     // notes
     SectionLabel(cv, x0, y, x1, L"NOTES");
     y += S(22);
-    std::wstring notes = g.notes.empty() ? L"No notes yet. Use Edit to add tips, keybinds or mod info."
+    std::wstring notes = g.notes.empty() ? L"No notes have been added. Edit this game to include helpful details, controls or mod information."
                                          : NormalizeNewlines(g.notes, true);
     int th = TextHeight(cv.dc, g_fSmall, notes, x1 - x0 - S(28), DT_WORDBREAK | DT_EDITCONTROL);
     RECT nb = { x0, y, x1, y + th + S(28) };
@@ -3083,7 +3083,7 @@ static int PaintOverviewPanel(Canvas& cv, int top, const RECT& clip)
     Text(cv, L"Your library", t, g_fH1, T.text, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     y += S(30);
     RECT st = { x0, y, x1, y + S(20) };
-    Text(cv, g_games.empty() ? L"Add a game to get started." : L"Select a game to see its details.", st, g_fSmall, T.muted,
+    Text(cv, g_games.empty() ? L"Add a game to begin building your library." : L"Select a game to view its details and launch options.", st, g_fSmall, T.muted,
          DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     y += S(36);
 
@@ -3107,7 +3107,7 @@ static int PaintOverviewPanel(Canvas& cv, int top, const RECT& clip)
     if (recent.empty())
     {
         RECT r = { x0, y, x1, y + S(20) };
-        Text(cv, L"Nothing played yet.", r, g_fSmall, T.faint, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        Text(cv, L"No recent activity to display.", r, g_fSmall, T.faint, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         y += S(30);
     }
     for (size_t k = 0; k < recent.size() && k < 5; ++k)
@@ -3311,10 +3311,10 @@ static void PaintSettings(Canvas& cv)
     y += c ? S(14) : S(18);
     int rowH = c ? S(34) : S(56);
     const wchar_t* names[4] = { L"Show titles under covers", L"Minimize while playing", L"Confirm before removing", L"Show search bar" };
-    const wchar_t* descs[4] = { L"Name and last-played time below each cover",
-                                L"Tuck the launcher away when a game starts and bring it back after",
-                                L"Ask before a game is removed from your library",
-                                L"Search box in the title bar (Ctrl+F works either way)" };
+    const wchar_t* descs[4] = { L"Display each game's title and last-played date beneath its cover",
+                                L"Minimise Mitto when a game launches and restore it when the game closes",
+                                L"Request confirmation before removing a game from your library",
+                                L"Display the title-bar search field. Ctrl+F remains available when hidden" };
     bool vals[4] = { g_set.showTitles, g_set.minimizeOnPlay, g_set.confirmRemove, g_set.showSearch };
     for (int i = 0; i < 4; ++i)
     {
@@ -3360,7 +3360,7 @@ static void PaintConfirm(Canvas& cv)
     RECT t = { x0 + S(54), r.top + S(30), x1, r.top + S(58) };
     Text(cv, L"Remove \"" + g->name + L"\"?", t, g_fH2, T.text, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     RECT d = { x0 + S(54), r.top + S(60), x1, r.top + S(120) };
-    Text(cv, L"It will be removed from your library. The game itself stays installed - nothing is deleted from disk.",
+    Text(cv, L"This removes the entry from your Mitto library only. The game and its files will remain installed.",
          d, g_fSmall, T.muted, DT_LEFT | DT_WORDBREAK);
     RECT ok = { x1 - S(110), r.bottom - S(24) - S(40), x1, r.bottom - S(24) };
     RECT cancel = { ok.left - S(10) - S(100), ok.top, ok.left - S(10), ok.bottom };
@@ -3495,12 +3495,12 @@ static void BuildEditDlg(HWND h, EditDlgState* st)
     int y = top;
     st->hName = AddDlgField(h, st, L"Name", true, NULL, fx, y, fw, boxH, ID_NAME, false);
     y += rowPlain;
-    st->hExe = AddDlgField(h, st, L"Executable", true, c ? NULL : L"The program that starts the game: an .exe, .bat or a steam:// link",
+    st->hExe = AddDlgField(h, st, L"Executable", true, c ? NULL : L"The file or link used to launch the game (.exe, .bat or steam://)",
                            fx, y, fw - browseW - gap, boxH, ID_EXE, false);
     AddDlgBtn(st, DB_BROWSE_EXE, fx + fw - browseW, y + S(24), browseW, boxH, L"Browse", BS_SOFT);
     y += rowHelp;
     st->hArgs = AddDlgField(h, st, L"Launch arguments", false, c ? NULL : L"Optional, e.g. -windowed", fx, y, half, boxH, ID_ARGS, false);
-    st->hDir = AddDlgField(h, st, c ? L"Start in (optional)" : L"Start in", false, c ? NULL : L"Optional, defaults to the exe's folder",
+    st->hDir = AddDlgField(h, st, c ? L"Start in (optional)" : L"Start in", false, c ? NULL : L"Optional. Defaults to the executable's directory.",
                            fx + half + S(16), y, half - browseW - gap, boxH, ID_DIR, false);
     AddDlgBtn(st, DB_BROWSE_DIR, fx + fw - browseW, y + S(24), browseW, boxH, L"Browse", BS_SOFT);
     y += rowHelp;
@@ -3622,7 +3622,7 @@ static void DlgSetCover(HWND h, EditDlgState* st, const std::wstring& path)
     Bitmap32 test;
     if (!LoadImageCover(path, 20, 30, test))
     {
-        st->error = L"That image couldn't be opened. Try a JPG, PNG or BMP.";
+        st->error = L"The image could not be opened. Choose a JPG, PNG or BMP file.";
         InvalidateRect(h, NULL, FALSE);
         return;
     }
@@ -3644,7 +3644,7 @@ static bool PickImage(HWND owner, std::wstring& path)
     ofn.lpstrFilter = L"Images (*.jpg;*.jpeg;*.png;*.bmp;*.gif)\0*.jpg;*.jpeg;*.png;*.bmp;*.gif\0All files (*.*)\0*.*\0\0";
     ofn.lpstrFile = buf;
     ofn.nMaxFile = MAX_PATH * 4;
-    ofn.lpstrTitle = L"Choose a cover image (portrait images look best)";
+    ofn.lpstrTitle = L"Select cover artwork (portrait images are recommended)";
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_EXPLORER;
     if (!GetOpenFileNameW(&ofn)) return false;
     path = buf;
@@ -3676,7 +3676,7 @@ static bool BrowseForFolder(HWND owner, std::wstring& path)
     BROWSEINFOW bi;
     ZeroMemory(&bi, sizeof(bi));
     bi.hwndOwner = owner;
-    bi.lpszTitle = L"Choose the folder the game should start in:";
+    bi.lpszTitle = L"Select the working directory for this game:";
     bi.ulFlags = BIF_RETURNONLYFSDIRS;
     LPITEMIDLIST pidl = SHBrowseForFolderW(&bi);
     if (!pidl) return false;
@@ -3715,8 +3715,8 @@ static bool AcceptEditDlg(HWND h, EditDlgState* st)
     if (name.empty()) name = StemOf(exe);
     if (!st->missingConfirmed && ((!IsUri(exe) && !FileExists(exe)) || (!dir.empty() && !DirExists(dir))))
     {
-        st->error = (!IsUri(exe) && !FileExists(exe)) ? L"That executable doesn't exist right now. Press Save again to keep it anyway."
-                                                      : L"The \"Start in\" folder doesn't exist. Press Save again to keep it anyway.";
+        st->error = (!IsUri(exe) && !FileExists(exe)) ? L"The selected executable could not be found. Select Save again to keep this path."
+                                                      : L"The selected working directory could not be found. Select Save again to keep this path.";
         st->missingConfirmed = true;
         InvalidateRect(h, NULL, FALSE);
         return false;
@@ -4266,7 +4266,7 @@ static void ShowInFolder(unsigned uid)
     else if (DirExists(DirOf(g->exe)))
         ShellExecuteW(g_hMain, L"open", DirOf(g->exe).c_str(), NULL, NULL, SW_SHOWNORMAL);
     else
-        ShowToast(L"That game's folder doesn't exist.", true);
+        ShowToast(L"The game's directory could not be found.", true);
 }
 
 static void CopyText(const std::wstring& s)
@@ -4966,7 +4966,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             if (IsImageFile(files[i]))
             {
                 if (target) SetCoverFromFile(target, files[i]);
-                else ShowToast(L"Drop the image onto a game to use it as its cover.", true);
+                else ShowToast(L"Drop an image onto a game to set it as the cover artwork.", true);
             }
             else AddGame(files[i]);
         }
