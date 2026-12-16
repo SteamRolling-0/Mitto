@@ -2141,6 +2141,7 @@ static Scroller g_gridScroll = { 0, 0, 0, 0 }, g_panelScroll = { 0, 0, 0, 0 };
 static int  g_drag = 0, g_dragY0 = 0;
 static float g_dragPos0 = 0, g_dragScale[2] = { 1, 1 };
 static int  g_overlay = OV_NONE;
+static float g_overlayProgress = 1.0f;
 static unsigned g_confirmUid = 0, g_menuUid = 0;
 static std::wstring g_toast;
 static bool g_toastError = false;
@@ -3260,7 +3261,7 @@ static RECT SheetRect(int w, int h)
 {
     RECT c;
     GetClientRect(g_hMain, &c);
-    int cx = (c.left + c.right) / 2, cy = (c.top + c.bottom) / 2 + S(10);
+    int cx = (c.left + c.right) / 2, cy = (c.top + c.bottom) / 2 + S(10) + (int)((1.0f - g_overlayProgress) * S(18));
     h = std::min(h, (int)(c.bottom - c.top) - S(40));
     RECT r = { cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2 };
     return r;
@@ -3493,7 +3494,7 @@ static void PaintScene(Canvas& cv)
     {
         RECT all;
         GetClientRect(g_hMain, &all);
-        Shade(cv, all, C_BLACK, 150);
+        Shade(cv, all, C_BLACK, (int)(150.0f * g_overlayProgress));
         AddHot(all, H_OV_BG, 0, false);
         PaintConfirm(cv);
     }
@@ -3710,7 +3711,13 @@ static void PaintEditDlg(HWND h, EditDlgState* st, Canvas& cv)
         if (b.style == BS_ACCENT) { fill = prs ? Mix(A, C_BLACK, 0.2) : hov ? Mix(A, C_WHITE, 0.12) : A; text = A_INK; }
         else if (b.style == BS_SOFT) { fill = prs ? Mix(T.raised, C_BLACK, 0.15) : hov ? Mix(T.raised, C_WHITE, 0.07) : T.raised; }
         else { if (hov) fill = T.raised; text = !enabled ? T.faint : hov ? T.text : T.muted; }
-        if (fill != 0xFFFFFFFF) FillRoundRect(cv, b.r, Sf(10), fill);
+        if (fill != 0xFFFFFFFF) if (b.style == BS_ACCENT && enabled)
+        {
+            COLORREF top = Mix(A, C_WHITE, prs ? 0.18 : (hov ? 0.34 : 0.25));
+            COLORREF bottom = Mix(A, C_BLACK, prs ? 0.30 : (hov ? 0.14 : 0.22));
+            FillRoundRect(cv, b.r, Sf(10), top, 255, bottom, 2);
+        }
+        else if (fill != 0xFFFFFFFF) FillRoundRect(cv, b.r, Sf(10), fill);
         if (b.id == DB_CLOSE)
             GlyphClose(cv, (b.r.left + b.r.right) * 0.5f, (b.r.top + b.r.bottom) * 0.5f, Sf(11), hov ? T.text : T.muted, Sf(1.6f));
         else
@@ -4082,6 +4089,7 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
 
     EnableWindow(owner, FALSE);
     ShowWindow(dlg, SW_SHOW);
+    AnimateWindow(dlg, 150, AW_SLIDE | AW_VER_POSITIVE);
     SetFocus(isNew && game.exe.empty() ? st.hExe : st.hName);
 
     MSG m;
@@ -4439,6 +4447,8 @@ static void ShowSortMenu(const RECT& anchor)
 static void OpenSettings()
 {
     g_overlay = OV_SETTINGS;
+    g_overlayProgress = 0.0f;
+    SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
     ShowWindow(g_hSearch, SW_HIDE);
     SetFocus(g_hMain);
     Repaint();
@@ -5111,6 +5121,10 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 active = true;
             } else g_buttonHoverProgress = hoverTarget;
             if (g_themeFade > 0) { g_themeFade = std::max(0, g_themeFade - 18); active = true; }
+            if (g_overlay != OV_NONE && g_overlayProgress < 1.0f) {
+                g_overlayProgress = std::min(1.0f, g_overlayProgress + 0.16f);
+                active = true;
+            }
             for (int i = 0; i < 5; ++i) if (g_togglePosition[i] >= 0.0f) {
                 bool target = i == 0 ? g_set.showTitles :
                     i == 1 ? g_set.minimizeOnPlay : i == 2 ? g_set.confirmRemove : g_set.showSearch;
