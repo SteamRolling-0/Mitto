@@ -4085,30 +4085,33 @@ static void PaintEditOverlay(Canvas& cv)
     EditDlgState* st = g_editDlg;
     RECT all = { cv.ox, cv.oy, cv.ox + cv.w, cv.oy + cv.h };
     Shade(cv, all, C_BLACK, 118);
-    RECT local = { 0, 0, st->width, st->height };
-    Canvas sheet(NULL, local, st->x, st->y);
+    const int margin = S(56);
+    RECT local = { -margin, -margin, st->width + margin, st->height + margin };
+    Canvas sheet(NULL, local, st->x - margin, st->y - margin);
     if (!sheet.px || !cv.px) return;
-    // Seed the off-screen panel with the already-dimmed launcher pixels so
+    // Seed the off-screen sheet with the already-dimmed launcher pixels so
     // rounded corners and the shadow blend cleanly into the real backdrop.
+    RECT sheetScreen = { st->x - margin, st->y - margin,
+                         st->x + st->width + margin, st->y + st->height + margin };
     RECT overlap = {
-        std::max(st->x, cv.ox), std::max(st->y, cv.oy),
-        std::min(st->x + st->width, cv.ox + cv.w),
-        std::min(st->y + st->height, cv.oy + cv.h)
+        std::max(sheetScreen.left, cv.ox), std::max(sheetScreen.top, cv.oy),
+        std::min(sheetScreen.right, cv.ox + cv.w),
+        std::min(sheetScreen.bottom, cv.oy + cv.h)
     };
     if (overlap.right > overlap.left && overlap.bottom > overlap.top)
     {
         for (int y = overlap.top; y < overlap.bottom; ++y)
         {
-            DWORD* dst = sheet.px + (size_t)(y - st->y) * sheet.w + (overlap.left - st->x);
+            DWORD* dst = sheet.px + (size_t)(y - sheetScreen.top) * sheet.w + (overlap.left - sheetScreen.left);
             DWORD* src = cv.px + (size_t)(y - cv.oy) * cv.w + (overlap.left - cv.ox);
             memcpy(dst, src, (size_t)(overlap.right - overlap.left) * sizeof(DWORD));
         }
     }
     PaintEditDlg(g_hMain, st, sheet);
     RECT dst = {
-        std::max(st->x, cv.ox), std::max(st->y, cv.oy),
-        std::min(st->x + st->width, cv.ox + cv.w),
-        std::min(st->y + st->height, cv.oy + cv.h)
+        std::max(sheetScreen.left, cv.ox), std::max(sheetScreen.top, cv.oy),
+        std::min(sheetScreen.right, cv.ox + cv.w),
+        std::min(sheetScreen.bottom, cv.oy + cv.h)
     };
     if (dst.right <= dst.left || dst.bottom <= dst.top) return;
     float t = g_overlayProgress;
@@ -4118,7 +4121,7 @@ static void PaintEditOverlay(Canvas& cv)
     unsigned invAlpha = 255u - (unsigned)alpha;
     for (int y = dst.top; y < dst.bottom; ++y)
     {
-        DWORD* src = sheet.px + (size_t)(y - st->y) * sheet.w + (dst.left - st->x);
+        DWORD* src = sheet.px + (size_t)(y - sheetScreen.top) * sheet.w + (dst.left - sheetScreen.left);
         DWORD* out = cv.px + (size_t)(y - cv.oy) * cv.w + (dst.left - cv.ox);
         for (int x = dst.left; x < dst.right; ++x, ++src, ++out)
         {
