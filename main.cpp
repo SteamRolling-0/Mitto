@@ -1318,51 +1318,45 @@ static void DrawLogo(Canvas& cv, int x, int y, int size)
     const float s = (float)size;
     RECT tile = { x, y, x + size, y + size };
 
-    // Quiet charcoal tile; the mark carries the identity, not the effects.
-    FillRoundRect(cv, tile, s * 0.22f,
-                  RGB(0x0C,0x13,0x20), 255, RGB(0x06,0x0B,0x13), 2);
+    // Restrained dark tile with a little separation from the window surface.
+    FillRoundRect(cv, tile, s * 0.24f,
+                  RGB(0x0D,0x15,0x23), 255, RGB(0x07,0x0C,0x15), 1);
 
-    // A balanced, custom M. Equal side stems and a centered valley keep
-    // the silhouette optically centered at both small and large sizes.
-    const float p[24] = {
-        x+s*0.19f, y+s*0.70f,
-        x+s*0.19f, y+s*0.30f,
-        x+s*0.34f, y+s*0.30f,
-        x+s*0.50f, y+s*0.49f,
-        x+s*0.66f, y+s*0.30f,
-        x+s*0.81f, y+s*0.30f,
-        x+s*0.81f, y+s*0.70f,
-        x+s*0.66f, y+s*0.70f,
-        x+s*0.66f, y+s*0.49f,
-        x+s*0.50f, y+s*0.65f,
-        x+s*0.34f, y+s*0.49f,
-        x+s*0.34f, y+s*0.70f
-    };
+    // The mark is a continuous-feeling ribbon rather than a filled-in block M.
+    // Its open counters and rising centre give it a lighter, more ownable shape.
+    const float ax = x + s * 0.285f;
+    const float ay = y + s * 0.705f;
+    const float bx = x + s * 0.285f;
+    const float by = y + s * 0.305f;
+    const float cx = x + s * 0.485f;
+    const float cy = y + s * 0.605f;
+    const float dx = x + s * 0.715f;
+    const float dy = y + s * 0.305f;
+    const float ex = x + s * 0.715f;
+    const float ey = y + s * 0.705f;
+    const float w = std::max(1.8f, s * 0.112f);
 
-    float shadow[24];
-    for (int i = 0; i < 24; i += 2)
-    {
-        shadow[i] = p[i];
-        shadow[i+1] = p[i+1] + s*0.025f;
-    }
-    FillPolygon(cv, shadow, 12, RGB(0x02,0x06,0x0D), 115);
+    // Soft offset shadow, then a narrow blue underside for subtle depth.
+    Line(cv, ax, ay + s*0.025f, bx, by + s*0.025f, w + s*0.025f, RGB(0x02,0x06,0x0D), 170);
+    Line(cv, bx, by + s*0.025f, cx, cy + s*0.025f, w + s*0.025f, RGB(0x02,0x06,0x0D), 170);
+    Line(cv, cx, cy + s*0.025f, dx, dy + s*0.025f, w + s*0.025f, RGB(0x02,0x06,0x0D), 170);
+    Line(cv, dx, dy + s*0.025f, ex, ey + s*0.025f, w + s*0.025f, RGB(0x02,0x06,0x0D), 170);
 
-    float depth[24];
-    for (int i = 0; i < 24; i += 2)
-    {
-        depth[i] = p[i];
-        depth[i+1] = p[i+1] + s*0.012f;
-    }
-    FillPolygon(cv, depth, 12, RGB(0x05,0x3C,0x78), 220);
-    FillPolygon(cv, p, 12, RGB(0x28,0x8B,0xE8));
+    Line(cv, ax, ay + s*0.010f, bx, by + s*0.010f, w + s*0.012f, RGB(0x075,0x42,0x78), 235);
+    Line(cv, bx, by + s*0.010f, cx, cy + s*0.010f, w + s*0.012f, RGB(0x075,0x42,0x78), 235);
+    Line(cv, cx, cy + s*0.010f, dx, dy + s*0.010f, w + s*0.012f, RGB(0x075,0x42,0x78), 235);
+    Line(cv, dx, dy + s*0.010f, ex, ey + s*0.010f, w + s*0.012f, RGB(0x075,0x42,0x78), 235);
 
-    // A restrained top-edge catchlight gives the mark a little lift.
-    Line(cv, x+s*0.205f, y+s*0.315f, x+s*0.325f, y+s*0.315f,
-         std::max(0.7f,s*0.010f), RGB(0xB8,0xE0,0xFF), 125);
-    Line(cv, x+s*0.675f, y+s*0.315f, x+s*0.795f, y+s*0.315f,
-         std::max(0.7f,s*0.010f), RGB(0xB8,0xE0,0xFF), 125);
+    // Crisp blue face. Rounded line ends keep the silhouette clean at 24px.
+    Line(cv, ax, ay, bx, by, w, RGB(0x42,0xA0,0xF2));
+    Line(cv, bx, by, cx, cy, w, RGB(0x42,0xA0,0xF2));
+    Line(cv, cx, cy, dx, dy, w, RGB(0x42,0xA0,0xF2));
+    Line(cv, dx, dy, ex, ey, w, RGB(0x42,0xA0,0xF2));
+
+    // A restrained highlight on the upper left edge adds a touch of lift.
+    Line(cv, x+s*0.292f, y+s*0.315f, x+s*0.292f, y+s*0.455f,
+         std::max(0.6f,s*0.012f), RGB(0xC5,0xE5,0xFF), 105);
 }
-
 // ===========================================================================
 // Fonts, window frame helpers
 // ===========================================================================
