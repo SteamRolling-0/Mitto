@@ -140,22 +140,10 @@ struct Palette
 };
 
 static const Palette kThemes[] = {
-    { L"Graphite", RGB(0x17,0x1B,0x23), RGB(0x1D,0x22,0x2B), RGB(0x25,0x2C,0x37), RGB(0x30,0x38,0x46),
-                   RGB(0x3B,0x45,0x55), RGB(0xF2,0xF4,0xF7), RGB(0xB0,0xB9,0xC6), RGB(0x7F,0x8A,0x9B) },
     { L"Midnight", RGB(0x09,0x0B,0x10), RGB(0x10,0x12,0x18), RGB(0x1B,0x1E,0x27), RGB(0x27,0x2B,0x36),
                    RGB(0x34,0x39,0x46), RGB(0xF1,0xF2,0xF5), RGB(0xA8,0xAE,0xBA), RGB(0x78,0x80,0x8F) },
-    { L"Ocean",    RGB(0x10,0x19,0x27), RGB(0x15,0x20,0x30), RGB(0x1D,0x2B,0x3E), RGB(0x29,0x3A,0x50),
-                   RGB(0x35,0x48,0x60), RGB(0xEC,0xF1,0xF8), RGB(0xA3,0xB2,0xC5), RGB(0x75,0x88,0xA0) },
-    { L"Plum",     RGB(0x16,0x11,0x1E), RGB(0x1D,0x17,0x28), RGB(0x29,0x21,0x36), RGB(0x36,0x2C,0x46),
-                   RGB(0x43,0x38,0x55), RGB(0xF2,0xED,0xF7), RGB(0xB2,0xA8,0xC1), RGB(0x82,0x77,0x95) },
-    { L"Slate",    RGB(0x12,0x18,0x22), RGB(0x18,0x21,0x2D), RGB(0x22,0x2E,0x3D), RGB(0x2D,0x3B,0x4D),
-                   RGB(0x3A,0x4A,0x5E), RGB(0xF0,0xF4,0xF8), RGB(0xAA,0xB8,0xC8), RGB(0x78,0x89,0x9C) },
-    { L"Carbon",   RGB(0x0B,0x0D,0x11), RGB(0x12,0x15,0x1B), RGB(0x1A,0x1F,0x28), RGB(0x25,0x2C,0x37),
-                   RGB(0x34,0x3D,0x4A), RGB(0xF2,0xF4,0xF7), RGB(0xAE,0xB7,0xC4), RGB(0x78,0x83,0x92) },
-    { L"Forest",   RGB(0x0D,0x19,0x17), RGB(0x12,0x20,0x1D), RGB(0x1B,0x2D,0x28), RGB(0x26,0x3B,0x34),
-                   RGB(0x35,0x4D,0x45), RGB(0xEE,0xF5,0xF1), RGB(0xA7,0xBD,0xB2), RGB(0x75,0x8E,0x82) },
-    { L"Rose",     RGB(0x1C,0x12,0x19), RGB(0x25,0x18,0x21), RGB(0x32,0x22,0x2D), RGB(0x40,0x2D,0x3A),
-                   RGB(0x50,0x3A,0x49), RGB(0xF7,0xF0,0xF4), RGB(0xC0,0xAE,0xB9), RGB(0x92,0x7D,0x89) },
+    { L"Light", RGB(0xE9,0xEC,0xF1), RGB(0xF4,0xF5,0xF8), RGB(0xFF,0xFF,0xFF), RGB(0xE8,0xEB,0xF1),
+                RGB(0xD7,0xDC,0xE5), RGB(0x20,0x25,0x30), RGB(0x66,0x6F,0x7D), RGB(0x91,0x99,0xA5) },
 };
 static const int THEME_COUNT = sizeof(kThemes) / sizeof(kThemes[0]);
 
@@ -590,7 +578,7 @@ static void IniPut(const wchar_t* key, int v)
 static void DefaultSettings(Settings& s)
 {
     s.accent = 0; s.customAccent = (int)0x585BD8; s.theme = 0; s.coverSize = 1; s.sortMode = SORT_NAME; s.filter = F_ALL;
-    s.acrylic = false; s.glassOpacity = 72;
+    s.acrylic = true; s.glassOpacity = 22;
     s.panelMode = PANEL_SELECTED; s.panelPrev = PANEL_SELECTED;
     s.showTitles = true; s.minimizeOnPlay = false; s.confirmRemove = true; s.showSearch = true;
     s.winX = s.winY = s.winW = s.winH = 0; s.winMax = false;
@@ -603,8 +591,8 @@ static void LoadSettings()
     DefaultSettings(g_set);
     g_set.accent         = ClampI(IniInt(L"Accent", g_set.accent), 0, ACCENT_COUNT);
     g_set.customAccent   = ClampI(IniInt(L"CustomAccent", g_set.customAccent), 0, 0xFFFFFF);
-    g_set.theme          = ClampI(IniInt(L"Theme", g_set.theme), 0, THEME_COUNT - 1);
-    g_set.acrylic        = IniInt(L"Acrylic", g_set.acrylic ? 1 : 0) != 0;
+    g_set.theme          = ClampI(IniInt(L"Theme", g_set.theme), 0, 1);
+    g_set.acrylic        = IniInt(L"MainGlass", 1) != 0;
     g_set.glassOpacity   = ClampI(IniInt(L"GlassOpacity", g_set.glassOpacity), 0, 100);
     g_set.coverSize      = ClampI(IniInt(L"CoverSize", g_set.coverSize), 0, 2);
     g_set.sortMode       = ClampI(IniInt(L"Sort", g_set.sortMode), 0, SORT_COUNT - 1);
@@ -627,7 +615,7 @@ static void SaveSettings()
     IniPut(L"Accent", g_set.accent);
     IniPut(L"CustomAccent", g_set.customAccent);
     IniPut(L"Theme", g_set.theme);
-    IniPut(L"Acrylic", g_set.acrylic ? 1 : 0);
+    IniPut(L"MainGlass", g_set.acrylic ? 1 : 0);
     IniPut(L"GlassOpacity", g_set.glassOpacity);
     IniPut(L"CoverSize", g_set.coverSize);
     IniPut(L"Sort", g_set.sortMode);
@@ -2141,7 +2129,7 @@ enum
 };
 
 static const UINT WM_APP_EXITED = WM_APP + 2;
-static const UINT_PTR TIMER_TOAST = 1, TIMER_SCROLL = 2, TIMER_CLOCK = 3;
+static const UINT_PTR TIMER_TOAST = 1, TIMER_SCROLL = 2, TIMER_CLOCK = 3, TIMER_ANIM = 4;
 
 struct Scroller { float pos, target; int content, view; };
 
@@ -2169,6 +2157,8 @@ static RECT g_accentSlider = { 0, 0, 0, 0 };
 static RECT g_glassOpacitySlider = { 0, 0, 0, 0 };
 static bool g_accentDrag = false;
 static bool g_glassDrag = false;
+static int g_themeFade = 0;
+static float g_togglePosition[5] = { -1.0f, -1.0f, -1.0f, -1.0f, -1.0f };
 static bool g_rail = false;        // sidebar collapsed to icons
 static bool g_shortH = false;      // window too short for roomy sheets
 static std::wstring g_tipText;     // tooltip for rail icons (painted last)
@@ -2188,6 +2178,7 @@ static long long RunningSince(unsigned uid)
 
 static void ApplyTheme()
 {
+    g_set.theme = ClampI(g_set.theme, 0, 1);
     T = kThemes[g_set.theme];
     A = g_set.accent == ACCENT_COUNT ? FromDw((DWORD)g_set.customAccent) : kAccents[g_set.accent].color;
     double lum = (0.299 * GetRValue(A) + 0.587 * GetGValue(A) + 0.114 * GetBValue(A)) / 255.0;
@@ -2196,6 +2187,30 @@ static void ApplyTheme()
     if (g_brBase) DeleteObject(g_brBase);
     g_brRaised = CreateSolidBrush(T.raised);
     g_brBase = CreateSolidBrush(T.base);
+}
+
+static void ApplyMainWindowGlass()
+{
+    if (!g_hMain) return;
+    LONG_PTR ex = GetWindowLongPtrW(g_hMain, GWL_EXSTYLE);
+    if (g_set.acrylic) {
+        SetWindowLongPtrW(g_hMain, GWL_EXSTYLE, ex | WS_EX_LAYERED);
+        BYTE alpha = (BYTE)ClampI(255 - g_set.glassOpacity * 65 / 100, 190, 255);
+        SetLayeredWindowAttributes(g_hMain, 0, alpha, LWA_ALPHA);
+        typedef BOOL (WINAPI *SetCompositionAttributeFn)(HWND, void*);
+        struct AccentPolicy { int state, flags; DWORD gradient; int animation; };
+        struct CompositionData { int attribute; void* data; SIZE_T size; };
+        HMODULE user = GetModuleHandleW(L"user32.dll");
+        SetCompositionAttributeFn fn = user ? (SetCompositionAttributeFn)GetProcAddress(user, "SetWindowCompositionAttribute") : NULL;
+        if (fn) {
+            AccentPolicy policy = { 4, 2, 0xCC101218, 0 };
+            CompositionData data = { 19, &policy, sizeof(policy) };
+            fn(g_hMain, &data);
+        }
+    } else {
+        SetWindowLongPtrW(g_hMain, GWL_EXSTYLE, ex & ~WS_EX_LAYERED);
+        RedrawWindow(g_hMain, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME);
+    }
 }
 
 static void UpdateWindowIcon()
@@ -2436,14 +2451,19 @@ static void Button(Canvas& cv, const RECT& r, const std::wstring& label, int sty
     }
 }
 
-static void Toggle(Canvas& cv, const RECT& r, bool on, bool hover)
+static void Toggle(Canvas& cv, const RECT& r, bool on, bool hover, int animKey = -1)
 {
     float rad = (r.bottom - r.top) * 0.5f;
     if (on) AccentFill(cv, r, rad, hover, false);
     else FillRoundRect(cv, r, rad, hover ? Mix(T.raised, C_WHITE, 0.08) : T.raised);
-    float d = (r.bottom - r.top) - Sf(6);
-    float cx = on ? r.right - Sf(3) - d / 2 : r.left + Sf(3) + d / 2;
-    FillCircle(cv, cx, (r.top + r.bottom) * 0.5f, d / 2, on ? A_INK : T.muted);
+    float d = (r.bottom - r.top) - Sf(6), t = on ? 1.0f : 0.0f;
+    if (animKey >= 0 && animKey < 5) {
+        if (g_togglePosition[animKey] < 0.0f) g_togglePosition[animKey] = t;
+        t = g_togglePosition[animKey];
+    }
+    float left = r.left + Sf(3) + d / 2, right = r.right - Sf(3) - d / 2;
+    FillCircle(cv, left + (right - left) * t, (r.top + r.bottom) * 0.5f,
+               d / 2, t > 0.5f ? A_INK : T.muted);
 }
 
 static void Scrollbar(Canvas& cv, const RECT& track, const Scroller& s, int hotId, int which)
@@ -3268,14 +3288,8 @@ static RECT SheetRect(int w, int h)
 static void Sheet(Canvas& cv, const RECT& r)
 {
     DropShadow(cv, r, Sf(18), Sf(40), S(16), 200);
-    int surfaceOpacity = g_set.acrylic ? ClampI(255 - g_set.glassOpacity, 105, 235) : 255;
-    FillRoundRect(cv, r, Sf(18), T.card, surfaceOpacity);
-    if (g_set.acrylic)
-    {
-        RECT shine = { r.left + S(2), r.top + S(2), r.right - S(2), r.top + S(3) };
-        FillRoundRect(cv, shine, Sf(1), C_WHITE, 22);
-    }
-    StrokeRoundRect(cv, r, Sf(18), 1.0f, g_set.acrylic ? Mix(T.line, C_WHITE, 0.20) : T.line);
+    FillRoundRect(cv, r, Sf(18), T.card);
+    StrokeRoundRect(cv, r, Sf(18), 1.0f, T.line);
 }
 
 static void PaintSettings(Canvas& cv)
@@ -3365,47 +3379,34 @@ static void PaintSettings(Canvas& cv)
     AddHot(hueHit, H_SET_HUE);
     y += (c ? S(22) : S(29)) + sectionGap;
 
-    // background
-    SectionLabel(cv, x0, y, x1, L"BACKGROUND");
+    SectionLabel(cv, x0, y, x1, L"APPEARANCE");
     y += labelGap;
-    int themeCols = c ? 8 : 4;
-    int bw = ((x1 - x0) - (themeCols - 1) * S(6)) / themeCols;
-    int tileH = c ? S(42) : S(62);
-    for (int i = 0; i < THEME_COUNT; ++i)
     {
-        const Palette& p = kThemes[i];
-        int col = i % themeCols, row = i / themeCols;
-        RECT b = { x0 + col * (bw + S(c ? 6 : 12)), y + row * (tileH + S(5)),
-                   x0 + col * (bw + S(c ? 6 : 12)) + bw, y + row * (tileH + S(5)) + tileH };
-        bool sel = g_set.theme == i, h = Hovered(H_SET_THEME, i);
-        RECT prev = { b.left, b.top, b.right, b.bottom - (c ? S(12) : S(20)) };
-        FillRoundRect(cv, prev, Sf(10), p.base);
-        RECT side = { prev.left, prev.top, prev.left + S(22), prev.bottom };
-        cv.PushClip(side);
-        FillRoundRect(cv, prev, Sf(10), p.side);
-        cv.PopClip();
-        for (int k = 0; k < 3; ++k)
-        {
-            int ch = std::min(S(24), (int)(prev.bottom - prev.top) - S(16));
-            RECT cd = { prev.left + S(30) + k * S(20), prev.top + S(8), prev.left + S(30) + k * S(20) + S(14), prev.top + S(8) + ch };
-            if (cd.right < prev.right - S(4)) FillRoundRect(cv, cd, Sf(3), k == 0 ? A : p.raised);
+        RECT seg = { x0, y, x1, y + S(42) };
+        FillRoundRect(cv, seg, Sf(11), T.raised);
+        int half = (seg.right - seg.left - S(8)) / 2;
+        for (int i = 0; i < 2; ++i) {
+            RECT b = { seg.left + S(4) + i * half, seg.top + S(4),
+                       seg.left + S(4) + (i + 1) * half, seg.bottom - S(4) };
+            bool selected = g_set.theme == i, hot = Hovered(H_SET_THEME, i);
+            if (selected) AccentFill(cv, b, Sf(8));
+            else if (hot) FillRoundRect(cv, b, Sf(8), Mix(T.raised, C_WHITE, 0.07));
+            Text(cv, i == 0 ? L"Midnight" : L"Light", b, g_fBodySemi,
+                 selected ? A_INK : T.text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            AddHot(b, H_SET_THEME, i);
         }
-        StrokeRoundRect(cv, prev, Sf(10), sel ? Sf(2) : 1.0f, sel ? A : (h ? T.muted : T.line));
-        RECT lr = { b.left, b.bottom - (c ? S(12) : S(20)), b.right, b.bottom };
-        Text(cv, p.name, lr, sel ? g_fSmallSemi : g_fSmall, sel ? T.text : T.muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        AddHot(b, H_SET_THEME, i);
     }
-    y += (c ? tileH : 2 * tileH + S(5)) + sectionGap;
+    y += S(42) + sectionGap;
 
-    // acrylic / liquid glass
-    SectionLabel(cv, x0, y, x1, L"ACRYLIC / LIQUID GLASS");
+    // Main-window glass
+    SectionLabel(cv, x0, y, x1, L"MAIN WINDOW GLASS");
     y += labelGap;
     {
         RECT row = { x0, y, x1, y + S(34) };
-        Text(cv, L"Enable acrylic surfaces", row, g_fBodySemi, T.text,
+        Text(cv, L"Enable glass effect on main window", row, g_fBodySemi, T.text,
              DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         RECT tg = { x1 - S(44), y + S(6), x1, y + S(28) };
-        Toggle(cv, tg, g_set.acrylic, Hovered(H_SET_GLASS, 0));
+        Toggle(cv, tg, g_set.acrylic, Hovered(H_SET_GLASS, 0), 0);
         AddHot(row, H_SET_GLASS, 0);
         y += c ? S(28) : S(34);
         RECT label = { x0, y, x1, y + S(20) };
@@ -3486,7 +3487,7 @@ static void PaintSettings(Canvas& cv)
             Text(cv, descs[i], dr, g_fSmall, T.muted, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         }
         RECT tg = { x1 - S(44), y + (rowH - S(22)) / 2, x1, y + (rowH - S(22)) / 2 + S(22) };
-        Toggle(cv, tg, vals[i], h);
+        Toggle(cv, tg, vals[i], h, i + 1);
         AddHot(row, H_SET_TOGGLE, i);
         y += rowH + (c ? 0 : S(2));
     }
@@ -3530,6 +3531,10 @@ static void PaintScene(Canvas& cv)
     PaintPanel(cv);
     PaintToast(cv);
     PaintTip(cv);
+    if (g_themeFade > 0) {
+        RECT all; GetClientRect(g_hMain, &all);
+        Shade(cv, all, g_set.theme == 0 ? C_WHITE : C_BLACK, g_themeFade / 5);
+    }
     if (g_overlay != OV_NONE)
     {
         RECT all;
@@ -4637,9 +4642,17 @@ static void OnClick(int id, int data, POINT pt)
         }
         break;
     }
-    case H_SET_THEME: g_set.theme = data; SettingsChanged(true); break;
+    case H_SET_THEME:
+        if (g_set.theme != data) {
+            g_set.theme = data; SettingsChanged(true);
+            g_themeFade = 150; SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
+        }
+        break;
     case H_SET_GLASS:
         g_set.acrylic = !g_set.acrylic;
+        g_togglePosition[0] = g_set.acrylic ? 0.0f : 1.0f;
+        SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
+        ApplyMainWindowGlass();
         SettingsChanged(false);
         break;
     case H_SET_GLASS_OPACITY:
@@ -4657,6 +4670,9 @@ static void OnClick(int id, int data, POINT pt)
         else if (data == 1) g_set.minimizeOnPlay = !g_set.minimizeOnPlay;
         else if (data == 2) g_set.confirmRemove = !g_set.confirmRemove;
         else g_set.showSearch = !g_set.showSearch;
+        g_togglePosition[data + 1] = (data == 0 ? g_set.showTitles :
+            data == 1 ? g_set.minimizeOnPlay : data == 2 ? g_set.confirmRemove : g_set.showSearch) ? 0.0f : 1.0f;
+        SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
         SettingsChanged(false);
         break;
     case H_SET_RESET:
@@ -5167,6 +5183,19 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             if (!moving) KillTimer(h, TIMER_SCROLL);
         }
         else if (wp == TIMER_CLOCK) Repaint();
+        else if (wp == TIMER_ANIM) {
+            bool active = false;
+            if (g_themeFade > 0) { g_themeFade = std::max(0, g_themeFade - 18); active = true; }
+            for (int i = 0; i < 5; ++i) if (g_togglePosition[i] >= 0.0f) {
+                bool target = i == 0 ? g_set.acrylic : i == 1 ? g_set.showTitles :
+                    i == 2 ? g_set.minimizeOnPlay : i == 3 ? g_set.confirmRemove : g_set.showSearch;
+                float d = (target ? 1.0f : 0.0f) - g_togglePosition[i];
+                if (std::fabs(d) < 0.025f) g_togglePosition[i] = target ? 1.0f : 0.0f;
+                else { g_togglePosition[i] += d * 0.38f; active = true; }
+            }
+            Repaint();
+            if (!active) KillTimer(h, TIMER_ANIM);
+        }
         return 0;
 
     case WM_APP_EXITED:
@@ -5332,6 +5361,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nShow)
                                 x, y, w, h, NULL, NULL, hInst, NULL);
     if (!hwnd) return 1;
     ShowWindow(hwnd, maximise ? SW_SHOWMAXIMIZED : nShow);
+    ApplyMainWindowGlass();
     UpdateWindow(hwnd);
 
     MSG msg;
