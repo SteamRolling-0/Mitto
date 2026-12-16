@@ -2430,19 +2430,50 @@ static void Button(Canvas& cv, const RECT& r, const std::wstring& label, int sty
     }
 }
 
+static bool BehaviourToggleValue(int index)
+{
+    switch (index)
+    {
+    case 0: return g_set.showTitles;
+    case 1: return g_set.minimizeOnPlay;
+    case 2: return g_set.confirmRemove;
+    case 3: return g_set.showSearch;
+    }
+    return false;
+}
+
+static void SetBehaviourToggleValue(int index, bool value)
+{
+    switch (index)
+    {
+    case 0: g_set.showTitles = value; break;
+    case 1: g_set.minimizeOnPlay = value; break;
+    case 2: g_set.confirmRemove = value; break;
+    case 3: g_set.showSearch = value; break;
+    }
+}
+
 static void Toggle(Canvas& cv, const RECT& r, bool on, bool hover, int animKey = -1)
 {
-    float rad = (r.bottom - r.top) * 0.5f;
-    if (on) AccentFill(cv, r, rad, hover, false);
-    else FillRoundRect(cv, r, rad, hover ? Mix(T.raised, C_WHITE, 0.08) : T.raised);
-    float d = (r.bottom - r.top) - Sf(6), t = on ? 1.0f : 0.0f;
-    if (animKey >= 0 && animKey < 4) {
-        if (g_togglePosition[animKey] < 0.0f) g_togglePosition[animKey] = t;
-        t = g_togglePosition[animKey];
+    // One animated value drives the entire switch: track colour and knob position
+    // can never disagree while a setting is transitioning.
+    float t = on ? 1.0f : 0.0f;
+    if (animKey >= 0 && animKey < 4)
+    {
+        if (g_togglePosition[animKey] < 0.0f)
+            g_togglePosition[animKey] = t;
+        t = (float)std::max(0.0, std::min(1.0, (double)g_togglePosition[animKey]));
     }
+
+    float rad = (r.bottom - r.top) * 0.5f;
+    COLORREF track = Mix(T.raised, A, t);
+    if (hover) track = Mix(track, C_WHITE, 0.045);
+    FillRoundRect(cv, r, rad, track);
+
+    float d = (r.bottom - r.top) - Sf(6);
     float left = r.left + Sf(3) + d / 2, right = r.right - Sf(3) - d / 2;
-    FillCircle(cv, left + (right - left) * t, (r.top + r.bottom) * 0.5f,
-               d / 2, t > 0.5f ? A_INK : T.muted);
+    COLORREF knob = Mix(T.muted, A_INK, t);
+    FillCircle(cv, left + (right - left) * t, (r.top + r.bottom) * 0.5f, d / 2, knob);
 }
 
 static void Scrollbar(Canvas& cv, const RECT& track, const Scroller& s, int hotId, int which)
@@ -3413,7 +3444,7 @@ static void PaintSettings(Canvas& cv)
                                 L"Minimise Mitto when a game launches and restore it when the game closes",
                                 L"Request confirmation before removing a game from your library",
                                 L"Display the title-bar search field. Ctrl+F remains available when hidden" };
-    bool vals[4] = { g_set.showTitles, g_set.minimizeOnPlay, g_set.confirmRemove, g_set.showSearch };
+    bool vals[4] = { BehaviourToggleValue(0), BehaviourToggleValue(1), BehaviourToggleValue(2), BehaviourToggleValue(3) };
     for (int i = 0; i < 4; ++i)
     {
         RECT row = { x0 - S(10), y, x1 + S(10), y + rowH };
@@ -4620,18 +4651,10 @@ static void OnClick(int id, int data, POINT pt)
         break;
     case H_SET_SIZE: g_set.coverSize = data; SettingsChanged(true); break;
     case H_SET_TOGGLE:
-        if (data >= 0 && data < 4 && g_togglePosition[data] < 0.0f) {
-            bool wasOn = data == 0 ? g_set.showTitles : data == 1 ? g_set.minimizeOnPlay :
-                         data == 2 ? g_set.confirmRemove : g_set.showSearch;
-            g_togglePosition[data] = wasOn ? 1.0f : 0.0f;
-        }
-        if (data == 0) g_set.showTitles = !g_set.showTitles;
-        else if (data == 1) g_set.minimizeOnPlay = !g_set.minimizeOnPlay;
-        else if (data == 2) g_set.confirmRemove = !g_set.confirmRemove;
-        else g_set.showSearch = !g_set.showSearch;
-        // Preserve the knob's current visual position when a switch is clicked,
-        // including rapid repeated clicks while its previous animation is running.
-        // Initialise from the old setting before changing the target if needed.
+        if (data < 0 || data >= 4) break;
+        if (g_togglePosition[data] < 0.0f)
+            g_togglePosition[data] = BehaviourToggleValue(data) ? 1.0f : 0.0f;
+        SetBehaviourToggleValue(data, !BehaviourToggleValue(data));
         SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
         SettingsChanged(false);
         break;
@@ -4640,11 +4663,9 @@ static void OnClick(int id, int data, POINT pt)
         Settings d;
         DefaultSettings(d);
         // Keep each switch aligned with the live value, then animate toward defaults.
-        for (int i = 0; i < 4; ++i) if (g_togglePosition[i] < 0.0f) {
-            bool wasOn = i == 0 ? g_set.showTitles : i == 1 ? g_set.minimizeOnPlay :
-                         i == 2 ? g_set.confirmRemove : g_set.showSearch;
-            g_togglePosition[i] = wasOn ? 1.0f : 0.0f;
-        }
+        for (int i = 0; i < 4; ++i)
+            if (g_togglePosition[i] < 0.0f)
+                g_togglePosition[i] = BehaviourToggleValue(i) ? 1.0f : 0.0f;
         d.winX = g_set.winX; d.winY = g_set.winY; d.winW = g_set.winW; d.winH = g_set.winH; d.winMax = g_set.winMax;
         d.filter = g_set.filter;
         g_set = d;
@@ -5146,8 +5167,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 active = true;
             }
             for (int i = 0; i < 4; ++i) if (g_togglePosition[i] >= 0.0f) {
-                bool target = i == 0 ? g_set.showTitles :
-                    i == 1 ? g_set.minimizeOnPlay : i == 2 ? g_set.confirmRemove : g_set.showSearch;
+                bool target = BehaviourToggleValue(i);
                 float d = (target ? 1.0f : 0.0f) - g_togglePosition[i];
                 if (std::fabs(d) < 0.008f) g_togglePosition[i] = target ? 1.0f : 0.0f;
                 else { g_togglePosition[i] += d * 0.34f; active = true; }
