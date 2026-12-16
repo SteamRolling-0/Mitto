@@ -2117,6 +2117,7 @@ struct Hot { RECT r, vis; int id, data; bool hand; };
 static void PaintEditOverlay(Canvas& cv);
 static void PositionEditOverlay();
 static void CloseEditOverlay(bool save);
+static void Select(unsigned uid);
 
 enum Overlay { OV_NONE, OV_SETTINGS, OV_CONFIRM, OV_EDIT };
 
@@ -4534,9 +4535,6 @@ static void OpenSettings()
 static void CloseOverlay()
 {
     g_overlay = OV_NONE;
-    g_settingsAnimCacheValid = false;
-    g_settingsAnimPixels.clear();
-    g_settingsAnimHots.clear();
     g_confirmUid = 0;
     UpdateSearchVisibility();
     Repaint();
