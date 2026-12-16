@@ -3744,8 +3744,8 @@ static HWND AddDlgField(HWND h, EditDlgState* st, const wchar_t* label, bool req
         // custom-drawn field. A font-height-only child leaves a narrow,
         // visibly rectangular paint strip behind the text on some Windows
         // themes/DPI settings.
-        MoveWindow(f.edit, x + S(12), f.box.top + S(5),
-                   w - S(24), boxH - S(10), FALSE);
+        MoveWindow(f.edit, x + S(12), f.box.top + (boxH - g_bodyFontH) / 2,
+                   w - S(24), g_bodyFontH, FALSE);
     }
     st->fields.push_back(f);
     return f.edit;
@@ -5041,16 +5041,23 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     }
 
     case WM_CTLCOLOREDIT:
+    case WM_CTLCOLORSTATIC:
         if ((HWND)lp == g_hSearch)
         {
             SetTextColor((HDC)wp, T.text);
             SetBkColor((HDC)wp, T.raised);
+            SetBkMode((HDC)wp, OPAQUE);
             return (LRESULT)g_brRaised;
         }
         if (g_editDlg)
         {
+            // The edit controls are real child windows over a custom-painted
+            // rounded field. Force an opaque, theme-matched background for
+            // every native text-control paint so Windows cannot leave its
+            // default/system-colour strips behind during repaint/focus changes.
             SetTextColor((HDC)wp, T.text);
             SetBkColor((HDC)wp, T.base);
+            SetBkMode((HDC)wp, OPAQUE);
             return (LRESULT)g_brBase;
         }
         break;
