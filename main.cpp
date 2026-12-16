@@ -3318,7 +3318,7 @@ static void PaintSettings(Canvas& cv)
     COLORREF cc = FromDw((DWORD)g_set.customAccent);
     double hue = HueFromColor(cc);
     int markerOffset = (int)((g_accentSlider.right - g_accentSlider.left) * hue / 360.0 + 0.5);
-    markerX = g_accentSlider.left + ClampI(markerOffset, 0, g_accentSlider.right - g_accentSlider.left - 1);
+    int markerX = g_accentSlider.left + ClampI(markerOffset, 0, g_accentSlider.right - g_accentSlider.left - 1);
     float markerY = (g_accentSlider.top + g_accentSlider.bottom) * 0.5f;
     FillCircle(cv, (float)markerX, markerY, Sf(10), Mix(T.base, C_BLACK, 0.35));
     FillCircle(cv, (float)markerX, markerY, Sf(8), C_WHITE);
