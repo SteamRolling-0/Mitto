@@ -112,7 +112,9 @@ struct Settings
 {
     int  accent, theme, coverSize, sortMode, filter;
     int  customAccent; // packed 0xRRGGBB custom colour
-    int  panelMode, panelPrev;   // details panel: PANEL_ALWAYS / PANEL_SELECTED / PANEL_HIDDEN
+    int  glassOpacity; // 0..100, strength of acrylic surface transparency
+    int  panelMode, panelPrev;
+    bool acrylic;   // details panel: PANEL_ALWAYS / PANEL_SELECTED / PANEL_HIDDEN
     bool showTitles, minimizeOnPlay, confirmRemove, showSearch;
     int  winX, winY, winW, winH;
     bool winMax;
@@ -146,6 +148,14 @@ static const Palette kThemes[] = {
                    RGB(0x35,0x48,0x60), RGB(0xEC,0xF1,0xF8), RGB(0xA3,0xB2,0xC5), RGB(0x75,0x88,0xA0) },
     { L"Plum",     RGB(0x16,0x11,0x1E), RGB(0x1D,0x17,0x28), RGB(0x29,0x21,0x36), RGB(0x36,0x2C,0x46),
                    RGB(0x43,0x38,0x55), RGB(0xF2,0xED,0xF7), RGB(0xB2,0xA8,0xC1), RGB(0x82,0x77,0x95) },
+    { L"Slate",    RGB(0x12,0x18,0x22), RGB(0x18,0x21,0x2D), RGB(0x22,0x2E,0x3D), RGB(0x2D,0x3B,0x4D),
+                   RGB(0x3A,0x4A,0x5E), RGB(0xF0,0xF4,0xF8), RGB(0xAAB8C8), RGB(0x78899C) },
+    { L"Carbon",   RGB(0x0B,0x0D,0x11), RGB(0x12,0x15,0x1B), RGB(0x1A,0x1F,0x28), RGB(0x252C37),
+                   RGB(0x343D4A), RGB(0xF2,0xF4,0xF7), RGB(0xAEB7C4), RGB(0x788392) },
+    { L"Forest",   RGB(0x0D,0x19,0x17), RGB(0x12,0x20,0x1D), RGB(0x1B,0x2D,0x28), RGB(0x263B,0x34),
+                   RGB(0x354D,0x45), RGB(0xEEF5,0xF1), RGB(0xA7BDB2), RGB(0x758E82) },
+    { L"Rose",     RGB(0x1C,0x12,0x19), RGB(0x25,0x18,0x21), RGB(0x32,0x22,0x2D), RGB(0x40,0x2D,0x3A),
+                   RGB(0x503A,0x49), RGB(0xF7,0xF0,0xF4), RGB(0xC0AEB9), RGB(0x927D89) },
 };
 static const int THEME_COUNT = sizeof(kThemes) / sizeof(kThemes[0]);
 
@@ -580,6 +590,7 @@ static void IniPut(const wchar_t* key, int v)
 static void DefaultSettings(Settings& s)
 {
     s.accent = 0; s.customAccent = (int)0x585BD8; s.theme = 0; s.coverSize = 1; s.sortMode = SORT_NAME; s.filter = F_ALL;
+    s.acrylic = false; s.glassOpacity = 72;
     s.panelMode = PANEL_SELECTED; s.panelPrev = PANEL_SELECTED;
     s.showTitles = true; s.minimizeOnPlay = false; s.confirmRemove = true; s.showSearch = true;
     s.winX = s.winY = s.winW = s.winH = 0; s.winMax = false;
@@ -593,6 +604,8 @@ static void LoadSettings()
     g_set.accent         = ClampI(IniInt(L"Accent", g_set.accent), 0, ACCENT_COUNT);
     g_set.customAccent   = ClampI(IniInt(L"CustomAccent", g_set.customAccent), 0, 0xFFFFFF);
     g_set.theme          = ClampI(IniInt(L"Theme", g_set.theme), 0, THEME_COUNT - 1);
+    g_set.acrylic        = IniInt(L"Acrylic", g_set.acrylic ? 1 : 0) != 0;
+    g_set.glassOpacity   = ClampI(IniInt(L"GlassOpacity", g_set.glassOpacity), 0, 100);
     g_set.coverSize      = ClampI(IniInt(L"CoverSize", g_set.coverSize), 0, 2);
     g_set.sortMode       = ClampI(IniInt(L"Sort", g_set.sortMode), 0, SORT_COUNT - 1);
     g_set.filter         = ClampI(IniInt(L"Filter", g_set.filter), 0, F_COUNT - 1);
@@ -614,6 +627,8 @@ static void SaveSettings()
     IniPut(L"Accent", g_set.accent);
     IniPut(L"CustomAccent", g_set.customAccent);
     IniPut(L"Theme", g_set.theme);
+    IniPut(L"Acrylic", g_set.acrylic ? 1 : 0);
+    IniPut(L"GlassOpacity", g_set.glassOpacity);
     IniPut(L"CoverSize", g_set.coverSize);
     IniPut(L"Sort", g_set.sortMode);
     IniPut(L"Filter", g_set.filter);
@@ -2111,6 +2126,7 @@ enum HotId
     H_CARD, H_CARD_PLAY, H_CARD_FAV, H_GRID_THUMB, H_PANEL_THUMB, H_EMPTY_ADD, H_CLEAR_SEARCH,
     H_P_COVER, H_P_PLAY, H_P_FAV, H_P_EDIT, H_P_FOLDER, H_P_SETCOVER, H_P_MORE, H_P_RECENT,
     H_OV_BG, H_OV_PANEL, H_OV_CLOSE, H_SET_ACCENT, H_SET_HUE, H_SET_THEME, H_SET_SIZE, H_SET_TOGGLE,
+    H_SET_GLASS, H_SET_GLASS_OPACITY,
     H_SET_RESET, H_SET_DONE, H_CONF_CANCEL, H_CONF_OK, H_PANEL_TOGGLE, H_PANEL_CLOSE, H_SET_PANEL
 };
 
@@ -2150,7 +2166,9 @@ static bool g_minimizedForGame = false;
 static int  g_gridCols = 1;
 static std::vector<RunningGame> g_running;
 static RECT g_accentSlider = { 0, 0, 0, 0 };
+static RECT g_glassOpacitySlider = { 0, 0, 0, 0 };
 static bool g_accentDrag = false;
+static bool g_glassDrag = false;
 static bool g_rail = false;        // sidebar collapsed to icons
 static bool g_shortH = false;      // window too short for roomy sheets
 static std::wstring g_tipText;     // tooltip for rail icons (painted last)
@@ -3250,8 +3268,14 @@ static RECT SheetRect(int w, int h)
 static void Sheet(Canvas& cv, const RECT& r)
 {
     DropShadow(cv, r, Sf(18), Sf(40), S(16), 200);
-    FillRoundRect(cv, r, Sf(18), T.card);
-    StrokeRoundRect(cv, r, Sf(18), 1.0f, T.line);
+    int surfaceOpacity = g_set.acrylic ? ClampI(255 - g_set.glassOpacity, 105, 235) : 255;
+    FillRoundRect(cv, r, Sf(18), T.card, surfaceOpacity);
+    if (g_set.acrylic)
+    {
+        RECT shine = { r.left + S(2), r.top + S(2), r.right - S(2), r.top + S(3) };
+        FillSolid(cv, shine, C_WHITE, 22);
+    }
+    StrokeRoundRect(cv, r, Sf(18), 1.0f, g_set.acrylic ? Mix(T.line, C_WHITE, 0.20) : T.line);
 }
 
 static void PaintSettings(Canvas& cv)
@@ -3261,7 +3285,7 @@ static void PaintSettings(Canvas& cv)
     const int labelGap = c ? S(18) : S(21), sectionGap = c ? S(10) : S(17);
     RECT cl;
     GetClientRect(g_hMain, &cl);
-    RECT r = SheetRect(std::min(S(640), (int)(cl.right - cl.left) - S(32)), c ? S(520) : S(800));
+    RECT r = SheetRect(std::min(S(660), (int)(cl.right - cl.left) - S(32)), c ? S(600) : S(940));
     Sheet(cv, r);
     AddHot(r, H_OV_PANEL, 0, false);
     int pad = c ? S(24) : S(34);
@@ -3345,13 +3369,15 @@ static void PaintSettings(Canvas& cv)
     SectionLabel(cv, x0, y, x1, L"BACKGROUND");
     y += labelGap;
     int bw = ((x1 - x0) - 3 * S(12)) / 4;
-    int tileH = c ? S(66) : S(84);
+    int tileH = c ? S(48) : S(72);
     for (int i = 0; i < THEME_COUNT; ++i)
     {
         const Palette& p = kThemes[i];
-        RECT b = { x0 + i * (bw + S(12)), y, x0 + i * (bw + S(12)) + bw, y + tileH };
+        int col = i % 4, row = i / 4;
+        RECT b = { x0 + col * (bw + S(12)), y + row * (tileH + S(5)),
+                   x0 + col * (bw + S(12)) + bw, y + row * (tileH + S(5)) + tileH };
         bool sel = g_set.theme == i, h = Hovered(H_SET_THEME, i);
-        RECT prev = { b.left, b.top, b.right, b.bottom - S(26) };
+        RECT prev = { b.left, b.top, b.right, b.bottom - (c ? S(16) : S(22)) };
         FillRoundRect(cv, prev, Sf(10), p.base);
         RECT side = { prev.left, prev.top, prev.left + S(22), prev.bottom };
         cv.PushClip(side);
@@ -3364,11 +3390,48 @@ static void PaintSettings(Canvas& cv)
             if (cd.right < prev.right - S(4)) FillRoundRect(cv, cd, Sf(3), k == 0 ? A : p.raised);
         }
         StrokeRoundRect(cv, prev, Sf(10), sel ? Sf(2) : 1.0f, sel ? A : (h ? T.muted : T.line));
-        RECT lr = { b.left, b.bottom - S(22), b.right, b.bottom };
+        RECT lr = { b.left, b.bottom - (c ? S(16) : S(22)), b.right, b.bottom };
         Text(cv, p.name, lr, sel ? g_fSmallSemi : g_fSmall, sel ? T.text : T.muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         AddHot(b, H_SET_THEME, i);
     }
-    y += tileH + sectionGap;
+    y += 2 * tileH + S(5) + sectionGap;
+
+    // acrylic / liquid glass
+    SectionLabel(cv, x0, y, x1, L"ACRYLIC / LIQUID GLASS");
+    y += labelGap;
+    {
+        RECT row = { x0, y, x1, y + S(34) };
+        Text(cv, L"Enable acrylic surfaces", row, g_fBodySemi, T.text,
+             DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        RECT tg = { x1 - S(44), y + S(6), x1, y + S(28) };
+        Toggle(cv, tg, g_set.acrylic, Hovered(H_SET_GLASS, 0));
+        AddHot(row, H_SET_GLASS, 0);
+        y += S(38);
+        RECT label = { x0, y, x1, y + S(20) };
+        Text(cv, L"Transparency", label, g_fSmallSemi, g_set.acrylic ? T.text : T.faint,
+             DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        wchar_t pct[16]; wsprintfW(pct, L"%d%%", g_set.glassOpacity);
+        RECT value = { x1 - S(52), y, x1, y + S(20) };
+        Text(cv, pct, value, g_fSmallSemi, g_set.acrylic ? A : T.muted,
+             DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+        y += S(24);
+        g_glassOpacitySlider = { x0, y, x1, y + S(12) };
+        FillRoundRect(cv, g_glassOpacitySlider, Sf(6), T.raised);
+        int fillW = (x1 - x0) * g_set.glassOpacity / 100;
+        if (fillW > 0) {
+            RECT fill = { x0, y, x0 + fillW, y + S(12) };
+            FillRoundRect(cv, fill, Sf(6), g_set.acrylic ? A : T.muted);
+        }
+        int knobX = x0 + (x1 - x0) * g_set.glassOpacity / 100;
+        FillCircle(cv, (float)knobX, y + S(6), Sf(8), C_WHITE);
+        FillCircle(cv, (float)knobX, y + S(6), Sf(4), g_set.acrylic ? A : T.muted);
+        AddHot(g_glassOpacitySlider, H_SET_GLASS_OPACITY);
+        if (!g_set.acrylic) {
+            RECT disabled = g_glassOpacitySlider;
+            FillRoundRect(cv, disabled, Sf(6), T.base, 90);
+        }
+        y += S(22) + sectionGap;
+    }
 
     // cover size  |  details panel  (side by side)
     int halfW = ((x1 - x0) - S(16)) / 2;
@@ -4574,6 +4637,19 @@ static void OnClick(int id, int data, POINT pt)
         break;
     }
     case H_SET_THEME: g_set.theme = data; SettingsChanged(true); break;
+    case H_SET_GLASS:
+        g_set.acrylic = !g_set.acrylic;
+        SettingsChanged(false);
+        break;
+    case H_SET_GLASS_OPACITY:
+        if (g_set.acrylic) {
+            int width = g_glassOpacitySlider.right - g_glassOpacitySlider.left;
+            if (width > 0) {
+                g_set.glassOpacity = ClampI((pt.x - g_glassOpacitySlider.left) * 100 / width, 0, 100);
+                SettingsChanged(false);
+            }
+        }
+        break;
     case H_SET_SIZE: g_set.coverSize = data; SettingsChanged(true); break;
     case H_SET_TOGGLE:
         if (data == 0) g_set.showTitles = !g_set.showTitles;
@@ -4876,6 +4952,16 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             SetCustomHueAtX(p.x);
             return 0;
         }
+        if (g_glassDrag)
+        {
+            int width = g_glassOpacitySlider.right - g_glassOpacitySlider.left;
+            if (width > 0) {
+                g_set.glassOpacity = ClampI((p.x - g_glassOpacitySlider.left) * 100 / width, 0, 100);
+                ApplyTheme();
+                Repaint();
+            }
+            return 0;
+        }
         if (g_drag)
         {
             Scroller& s = g_drag == 1 ? g_gridScroll : g_panelScroll;
@@ -4908,6 +4994,16 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             SetCustomHueAtX(p.x);
             return 0;
         }
+        if (ht->id == H_SET_GLASS_OPACITY && g_set.acrylic)
+        {
+            g_glassDrag = true;
+            SetCapture(h);
+            int width = g_glassOpacitySlider.right - g_glassOpacitySlider.left;
+            if (width > 0) g_set.glassOpacity = ClampI((p.x - g_glassOpacitySlider.left) * 100 / width, 0, 100);
+            ApplyTheme();
+            Repaint();
+            return 0;
+        }
         if (ht->id == H_GRID_THUMB || ht->id == H_PANEL_THUMB)
         {
             g_drag = ht->id == H_GRID_THUMB ? 1 : 2;
@@ -4926,6 +5022,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     {
         POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         if (g_accentDrag) { g_accentDrag = false; ReleaseCapture(); g_covers.clear(); SaveSettings(); Repaint(); return 0; }
+        if (g_glassDrag) { g_glassDrag = false; ReleaseCapture(); SaveSettings(); Repaint(); return 0; }
         if (g_drag) { g_drag = 0; ReleaseCapture(); Repaint(); return 0; }
         int id = g_pressId, data = g_pressData;
         g_pressId = H_NONE;
