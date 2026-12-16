@@ -124,7 +124,7 @@ static unsigned          g_selUid = 0;    // selected game (0 = none)
 static Settings          g_set;
 static std::wstring      g_appDir, g_dataPath, g_iniPath;
 
-static const wchar_t* kAppTitle = L"Game Launcher";
+static const wchar_t* kAppTitle = L"Mitto";
 
 // ===========================================================================
 // Theme
@@ -1315,23 +1315,50 @@ static void FillRoundTri(Canvas& cv, const float* v, float rad, COLORREF c, int 
 // The app logo: a dark glass tile tinted with the accent and a white play triangle.
 static void DrawLogo(Canvas& cv, int x, int y, int size)
 {
-    float s = (float)size;
-    RECT r = { x, y, x + size, y + size };
-    float rad = s * 0.26f;
-    float cx = x + s * 0.5f, cy = y + s * 0.5f;
+    const float s = (float)size;
+    RECT tile = { x, y, x + size, y + size };
 
-    // tile: near-black with a hint of the accent, lighter at the top
-    FillRoundRect(cv, r, rad, Mix(RGB(0x24, 0x25, 0x2E), A, 0.16), 255, Mix(RGB(0x0E, 0x0F, 0x14), A, 0.06), 2);
-    // hairline rim, brighter along the top edge
-    StrokeRoundRect(cv, r, rad, std::max(1.0f, s * 0.012f), C_WHITE, 34);
-    RECT sheen = r;
-    FadeRoundRect(cv, sheen, rad, C_WHITE, 20, 0);
+    // Quiet charcoal tile; keep the mark itself as the focal point.
+    FillRoundRect(cv, tile, s * 0.23f,
+                  Mix(RGB(0x20,0x23,0x2B), RGB(0x2D,0x4C,0x70), 0.10),
+                  255, RGB(0x10,0x12,0x17), 2);
+    StrokeRoundRect(cv, tile, s * 0.23f, std::max(1.0f, s * 0.012f), C_WHITE, 22);
 
-    // play triangle, optically centred
-    float h = s * 0.44f, w = h * 0.90f;
-    float lx = cx - w * 0.40f;
-    float tri[6] = { lx, cy - h / 2, lx + w, cy, lx, cy + h / 2 };
-    FillRoundTri(cv, tri, s * 0.05f, C_WHITE);
+    // A compact, architectural M. The slight offset extrusion gives it
+    // physical depth without the glossy, exaggerated look of a 3D badge.
+    const float p[24] = {
+        x+s*0.19f, y+s*0.77f,
+        x+s*0.19f, y+s*0.25f,
+        x+s*0.35f, y+s*0.25f,
+        x+s*0.50f, y+s*0.47f,
+        x+s*0.65f, y+s*0.25f,
+        x+s*0.81f, y+s*0.25f,
+        x+s*0.81f, y+s*0.77f,
+        x+s*0.65f, y+s*0.77f,
+        x+s*0.65f, y+s*0.51f,
+        x+s*0.50f, y+s*0.69f,
+        x+s*0.35f, y+s*0.51f,
+        x+s*0.35f, y+s*0.77f
+    };
+    float depth[24];
+    for (int i = 0; i < 24; i += 2) { depth[i] = p[i]; depth[i+1] = p[i+1] + s*0.035f; }
+    FillPolygon(cv, depth, 12, RGB(0x08,0x16,0x2A), 210);
+    FillPolygon(cv, p, 12, RGB(0x3D,0x70,0xA8));
+
+    // Restrained upper-face lighting and a fine cool highlight on the edges.
+    const float upper[12] = {
+        x+s*0.20f, y+s*0.26f,
+        x+s*0.35f, y+s*0.26f,
+        x+s*0.50f, y+s*0.48f,
+        x+s*0.65f, y+s*0.26f,
+        x+s*0.80f, y+s*0.26f,
+        x+s*0.80f, y+s*0.34f
+    };
+    FillPolygon(cv, upper, 6, RGB(0x6A,0x91,0xB8), 78);
+    Line(cv, x+s*0.205f, y+s*0.27f, x+s*0.205f, y+s*0.74f, std::max(0.7f,s*0.018f), RGB(0x91,0xB5,0xD3), 125);
+    Line(cv, x+s*0.205f, y+s*0.27f, x+s*0.345f, y+s*0.27f, std::max(0.7f,s*0.018f), RGB(0xA5,0xC1,0xD8), 135);
+    Line(cv, x+s*0.35f, y+s*0.28f, x+s*0.50f, y+s*0.50f, std::max(0.7f,s*0.014f), RGB(0x9A,0xB8,0xD2), 105);
+    Line(cv, x+s*0.50f, y+s*0.50f, x+s*0.65f, y+s*0.28f, std::max(0.7f,s*0.014f), RGB(0x9A,0xB8,0xD2), 105);
 }
 
 // ===========================================================================
