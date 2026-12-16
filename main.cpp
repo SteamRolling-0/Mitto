@@ -3636,8 +3636,8 @@ struct EditDlgState
 {
     Game* game;
     Game  preview;           // copy used to render the live cover preview
-    bool  isNew, ok, done, missingConfirmed, compact;
-    int   width, height, hover, press;
+    bool  isNew, ok, done, missingConfirmed, compact, animating;
+    int   width, height, hover, press, animFrame, animFrames, animX, animY, animStartY;
     HWND  hName, hExe, hArgs, hDir, hGenre, hDev, hNotes;
     std::vector<DlgField> fields;
     std::vector<DlgBtn> buttons;
@@ -3646,8 +3646,9 @@ struct EditDlgState
     bool  coverCleared;
     std::wstring error;
 
-    EditDlgState() : game(NULL), isNew(false), ok(false), done(false), missingConfirmed(false), compact(false), width(0), height(0),
-                     hover(0), press(0), hName(NULL), hExe(NULL), hArgs(NULL), hDir(NULL), hGenre(NULL),
+    EditDlgState() : game(NULL), isNew(false), ok(false), done(false), missingConfirmed(false), compact(false), animating(false),
+                     width(0), height(0), hover(0), press(0), animFrame(0), animFrames(16), animX(0), animY(0), animStartY(0),
+                     hName(NULL), hExe(NULL), hArgs(NULL), hDir(NULL), hGenre(NULL),
                      hDev(NULL), hNotes(NULL), coverCleared(false)
     {
         SetRectEmpty(&coverRc);
@@ -4052,7 +4053,8 @@ static LRESULT CALLBACK EditDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     {
         POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         ScreenToClient(h, &p);
-        if (st && p.y < S(64) && !DlgButtonAt(st, p)) return HTCAPTION;
+        // The Add/Edit dialog is intentionally fixed in place; its title area
+        // must not act as a native caption drag handle.
         return HTCLIENT;
     }
     case WM_ERASEBKGND:
@@ -4144,6 +4146,28 @@ static LRESULT CALLBACK EditDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         }
         return 0;
     case WM_TIMER:
+        if (st && wp == 2 && st->animating)
+        {
+            ++st->animFrame;
+            float t = (float)st->animFrame / (float)st->animFrames;
+            if (t > 1.0f) t = 1.0f;
+            float inv = 1.0f - t;
+            float ease = 1.0f - inv * inv * inv;
+            int currentY = st->animStartY - (int)(S(8) * ease);
+            SetLayeredWindowAttributes(h, 0, (BYTE)(255.0f * ease + 0.5f), LWA_ALPHA);
+            SetWindowPos(h, NULL, st->animX, currentY, st->width, st->height,
+                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+            if (st->animFrame >= st->animFrames)
+            {
+                KillTimer(h, 2);
+                st->animating = false;
+                SetLayeredWindowAttributes(h, 0, 255, LWA_ALPHA);
+                RedrawWindow(h, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN |
+                                              RDW_UPDATENOW | RDW_FRAME);
+            }
+            else InvalidateRect(h, NULL, FALSE);
+            return 0;
+        }
         if (st && wp == 1)
         {
             KillTimer(h, 1);
@@ -4192,7 +4216,7 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
     else SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
     st.compact = (work.bottom - work.top) < S(740) || (work.right - work.left) < S(880);
 
-    DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
+    DWORD style = WS_POPUP | WS_CLIPCHILDREN;
     HWND dlg = CreateWindowExW(WS_EX_LAYERED | WS_EX_COMPOSITED, L"GameLauncherEditDlg", isNew ? L"Add a game" : L"Edit game",
                                style, 0, 0, 100, 100, owner, NULL, g_hInst, &st);
     if (!dlg) return false;
@@ -4202,11 +4226,15 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
     if (y + h > work.bottom) y = work.bottom - h;
     if (x < work.left) x = work.left;
     if (y < work.top) y = work.top;
-    // Match Settings: fade the finished dialog in while the whole window
-    // rises gently into place. Never resize or clip the cover and controls.
-    const int frames = 17; // 17 x 15 ms = 255 ms; a little quicker without feeling abrupt
-    const int startY = y + S(8);
-    SetWindowPos(dlg, NULL, x, startY, w, h,
+    // Animate asynchronously so Windows can keep processing input and paint
+    // messages throughout the fade instead of blocking the UI thread with Sleep.
+    st.animFrames = 16;
+    st.animFrame = 0;
+    st.animX = x;
+    st.animY = y;
+    st.animStartY = y + S(8);
+    st.animating = true;
+    SetWindowPos(dlg, NULL, x, st.animStartY, w, h,
                  SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
     SetLayeredWindowAttributes(dlg, 0, 0, LWA_ALPHA);
 
@@ -4216,26 +4244,9 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
     UpdateWindow(owner);
     EnableWindow(owner, FALSE);
     ShowWindow(dlg, SW_SHOWNOACTIVATE);
-    for (int frame = 0; frame <= frames; ++frame)
-    {
-        float t = (float)frame / (float)frames;
-        float inv = 1.0f - t;
-        float ease = 1.0f - inv * inv * inv;
-        int currentY = startY - (int)(S(8) * ease);
-        SetLayeredWindowAttributes(dlg, 0, (BYTE)(255.0f * ease), LWA_ALPHA);
-        SetWindowPos(dlg, NULL, x, currentY, w, h,
-                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
-        UpdateWindow(dlg);
-        Sleep(15);
-    }
-    // Flush the parent and every native child control together before activation.
-    // WS_EX_COMPOSITED keeps EDIT controls from repainting as a separate flickering layer.
-    RedrawWindow(dlg, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN |
-                                  RDW_UPDATENOW | RDW_FRAME);
-    // Keep the top-level window layered at full opacity until it is destroyed.
-    // Toggling WS_EX_LAYERED off here caused the end-of-animation flash.
     SetForegroundWindow(dlg);
     SetFocus(isNew && game.exe.empty() ? st.hExe : st.hName);
+    SetTimer(dlg, 2, 16, NULL);
 
     MSG m;
     BOOL r = 1;
@@ -4514,7 +4525,7 @@ static void RemoveGame(unsigned uid)
         g_confirmUid = uid;
         g_overlay = OV_CONFIRM;
         g_overlayProgress = 0.0f;
-        SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
+        SetTimer(g_hMain, TIMER_ANIM, 16, NULL);
         ShowWindow(g_hSearch, SW_HIDE);
         SetFocus(g_hMain);
         Repaint();
@@ -5275,8 +5286,8 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             } else g_buttonHoverProgress = hoverTarget;
             if (g_themeFade > 0) { g_themeFade = std::max(0, g_themeFade - 18); active = true; }
             if (g_overlay != OV_NONE && g_overlayProgress < 1.0f) {
-                // Match the Add/Edit Game entrance: 17 steps at the 15 ms animation cadence.
-                g_overlayProgress = std::min(1.0f, g_overlayProgress + (1.0f / 17.0f));
+                // Keep the Settings entrance on a steady ~60 FPS cadence.
+                g_overlayProgress = std::min(1.0f, g_overlayProgress + (1.0f / 14.0f));
                 active = true;
             }
             for (int i = 0; i < 4; ++i) if (g_togglePosition[i] >= 0.0f) {
