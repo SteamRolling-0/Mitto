@@ -2143,6 +2143,7 @@ static RECT g_rcTitle, g_rcSide, g_rcGrid, g_rcPanel, g_rcSearch, g_rcMin, g_rcM
 static int  g_capHover = 0, g_capPressed = 0;
 static std::vector<Hot> g_hots;
 static int  g_hoverId = H_NONE, g_hoverData = -1, g_pressId = H_NONE, g_pressData = -1;
+static float g_buttonHoverProgress = 0.0f;
 static Scroller g_gridScroll = { 0, 0, 0, 0 }, g_panelScroll = { 0, 0, 0, 0 };
 static int  g_drag = 0, g_dragY0 = 0;
 static float g_dragPos0 = 0, g_dragScale[2] = { 1, 1 };
@@ -2432,11 +2433,18 @@ static void Button(Canvas& cv, const RECT& r, const std::wstring& label, int sty
     {
         // Give every filled button a quiet vertical lift, while keeping the
         // accent action richer and more prominent than secondary controls.
-        double highlight = prs ? 0.015 : (hov ? 0.065 : 0.035);
-        double shade = prs ? 0.14 : (hov ? 0.065 : 0.085);
+        double highlight = prs ? 0.008 : (hov ? 0.028 : 0.012);
+        double shade = prs ? 0.12 : (hov ? 0.075 : 0.09);
         COLORREF top = Mix(fill, C_WHITE, highlight);
         COLORREF bottom = Mix(fill, C_BLACK, shade);
-        FillRoundRect(cv, r, rad, top, 255, bottom, 2);
+        RECT visual = r;
+        float lift = g_buttonHoverProgress * (hov ? Sf(1.0f) : 0.0f);
+        if (prs) lift = -Sf(1.0f);
+        if (lift != 0.0f) {
+            InflateRect(&visual, (int)(lift * 0.45f), (int)(lift * 0.45f));
+            OffsetRect(&visual, 0, (int)(-lift * 0.35f));
+        }
+        FillRoundRect(cv, visual, rad, top, 255, bottom, 2);
     }
     Text(cv, label, r, font, text, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     if (hotId != H_NONE && enabled)
@@ -2482,7 +2490,6 @@ static void KeyChip(Canvas& cv, int x, int y, const std::wstring& key, int& outW
     int w = TextWidth(cv.dc, g_fTiny, key) + S(14);
     RECT r = { x, y, x + w, y + S(20) };
     FillRoundRect(cv, r, Sf(5), T.raised);
-    StrokeRoundRect(cv, r, Sf(5), 1.0f, T.line);
     Text(cv, key, r, g_fTiny, T.muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     outW = w;
 }
@@ -3286,9 +3293,8 @@ static RECT SheetRect(int w, int h)
 
 static void Sheet(Canvas& cv, const RECT& r)
 {
-    DropShadow(cv, r, Sf(18), Sf(40), S(16), 200);
+    DropShadow(cv, r, Sf(18), Sf(40), S(16), 185);
     FillRoundRect(cv, r, Sf(18), T.card);
-    StrokeRoundRect(cv, r, Sf(18), 1.0f, T.line);
 }
 
 static void PaintSettings(Canvas& cv)
@@ -3365,7 +3371,6 @@ static void PaintSettings(Canvas& cv)
                HueColor(360.0 * capInset / (double)hueWidth));
     FillCircle(cv, (float)innerRight, trackCy, trackRadius,
                HueColor(360.0 * (hueWidth - capInset) / (double)hueWidth));
-    StrokeRoundRect(cv, g_accentSlider, trackRadius, 1.0f, T.line);
     COLORREF cc = FromDw((DWORD)g_set.customAccent);
     double hue = HueFromColor(cc);
     int markerOffset = (int)((g_accentSlider.right - g_accentSlider.left) * hue / 360.0 + 0.5);
@@ -4687,6 +4692,7 @@ static void UpdateHover(POINT p)
             RepaintRect(g_hots[i].vis);
     g_hoverId = id;
     g_hoverData = data;
+    SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
 }
 
 static void ClearHover()
@@ -4696,6 +4702,7 @@ static void ClearHover()
         if (g_hots[i].id == g_hoverId && g_hots[i].data == g_hoverData) RepaintRect(g_hots[i].vis);
     g_hoverId = H_NONE;
     g_hoverData = -1;
+    SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
 }
 
 static void MoveSelection(int delta)
@@ -5167,13 +5174,19 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         else if (wp == TIMER_CLOCK) Repaint();
         else if (wp == TIMER_ANIM) {
             bool active = false;
+            float hoverTarget = g_hoverId == H_NONE ? 0.0f : 1.0f;
+            float hoverDelta = hoverTarget - g_buttonHoverProgress;
+            if (std::fabs(hoverDelta) > 0.025f) {
+                g_buttonHoverProgress += hoverDelta * 0.48f;
+                active = true;
+            } else g_buttonHoverProgress = hoverTarget;
             if (g_themeFade > 0) { g_themeFade = std::max(0, g_themeFade - 18); active = true; }
             for (int i = 0; i < 5; ++i) if (g_togglePosition[i] >= 0.0f) {
                 bool target = i == 0 ? g_set.acrylic : i == 1 ? g_set.showTitles :
                     i == 2 ? g_set.minimizeOnPlay : i == 3 ? g_set.confirmRemove : g_set.showSearch;
                 float d = (target ? 1.0f : 0.0f) - g_togglePosition[i];
                 if (std::fabs(d) < 0.025f) g_togglePosition[i] = target ? 1.0f : 0.0f;
-                else { g_togglePosition[i] += d * 0.38f; active = true; }
+                else { g_togglePosition[i] += d * 0.66f; active = true; }
             }
             Repaint();
             if (!active) KillTimer(h, TIMER_ANIM);
