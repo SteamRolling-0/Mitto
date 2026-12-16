@@ -4066,6 +4066,22 @@ static LRESULT CALLBACK EditDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_MOVING:
     case WM_SIZING:
         return TRUE;
+    case WM_ENTERSIZEMOVE:
+        // This popup is a fixed modal surface, never a user-movable window.
+        return 0;
+    case WM_WINDOWPOSCHANGING:
+        if (st && !st->animating)
+        {
+            WINDOWPOS* pos = (WINDOWPOS*)lp;
+            if (pos)
+            {
+                pos->x = st->animX;
+                pos->y = st->animY;
+                pos->flags &= ~SWP_NOMOVE;
+            }
+            return 0;
+        }
+        break;
     case WM_ERASEBKGND:
         return 1;
     case WM_PAINT:
@@ -4168,6 +4184,12 @@ static LRESULT CALLBACK EditDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                          SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
             if (t >= 1.0f)
             {
+                // Lock the exact final location before enabling the position
+                // guard, so even synthetic system-move messages cannot shift it.
+                st->animX = st->animX;
+                st->animY = st->animStartY - S(8);
+                SetWindowPos(h, NULL, st->animX, st->animY, st->width, st->height,
+                             SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
                 KillTimer(h, 2);
                 st->animating = false;
                 SetLayeredWindowAttributes(h, 0, 255, LWA_ALPHA);
@@ -4225,8 +4247,12 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
     else SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
     st.compact = (work.bottom - work.top) < S(740) || (work.right - work.left) < S(880);
 
+    // Explicitly strip every system caption/resize affordance as well as
+    // enforcing a fixed position in EditDlgProc.
     DWORD style = WS_POPUP | WS_CLIPCHILDREN;
-    HWND dlg = CreateWindowExW(WS_EX_LAYERED, L"GameLauncherEditDlg", isNew ? L"Add a game" : L"Edit game",
+    style &= ~(WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
+    HWND dlg = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW, L"GameLauncherEditDlg",
+                               isNew ? L"Add a game" : L"Edit game",
                                style, 0, 0, 100, 100, owner, NULL, g_hInst, &st);
     if (!dlg) return false;
     int w = st.width, h = st.height;
