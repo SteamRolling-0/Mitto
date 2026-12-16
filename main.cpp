@@ -3740,7 +3740,12 @@ static HWND AddDlgField(HWND h, EditDlgState* st, const wchar_t* label, bool req
     else
     {
         f.edit = MakeEdit(h, id, ES_AUTOHSCROLL);
-        MoveWindow(f.edit, x + S(12), f.box.top + (boxH - g_bodyFontH) / 2, w - S(24), g_bodyFontH, FALSE);
+        // Let the native edit control occupy the full inset area of the
+        // custom-drawn field. A font-height-only child leaves a narrow,
+        // visibly rectangular paint strip behind the text on some Windows
+        // themes/DPI settings.
+        MoveWindow(f.edit, x + S(12), f.box.top + S(5),
+                   w - S(24), boxH - S(10), FALSE);
     }
     st->fields.push_back(f);
     return f.edit;
