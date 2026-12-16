@@ -1312,7 +1312,7 @@ static void FillRoundTri(Canvas& cv, const float* v, float rad, COLORREF c, int 
     FillPolygon(cv, pts, n / 2, c, opacity);
 }
 
-// The app logo: a dark glass tile tinted with the accent and a white play triangle.
+// The app logo: a restrained beveled M on a charcoal tile.
 static void DrawLogo(Canvas& cv, int x, int y, int size)
 {
     const float s = (float)size;
@@ -1345,16 +1345,7 @@ static void DrawLogo(Canvas& cv, int x, int y, int size)
     FillPolygon(cv, depth, 12, RGB(0x08,0x16,0x2A), 210);
     FillPolygon(cv, p, 12, RGB(0x3D,0x70,0xA8));
 
-    // Restrained upper-face lighting and a fine cool highlight on the edges.
-    const float upper[12] = {
-        x+s*0.20f, y+s*0.26f,
-        x+s*0.35f, y+s*0.26f,
-        x+s*0.50f, y+s*0.48f,
-        x+s*0.65f, y+s*0.26f,
-        x+s*0.80f, y+s*0.26f,
-        x+s*0.80f, y+s*0.34f
-    };
-    FillPolygon(cv, upper, 6, RGB(0x6A,0x91,0xB8), 78);
+    // Fine cool edge highlights add definition without a glossy finish.
     Line(cv, x+s*0.205f, y+s*0.27f, x+s*0.205f, y+s*0.74f, std::max(0.7f,s*0.018f), RGB(0x91,0xB5,0xD3), 125);
     Line(cv, x+s*0.205f, y+s*0.27f, x+s*0.345f, y+s*0.27f, std::max(0.7f,s*0.018f), RGB(0xA5,0xC1,0xD8), 135);
     Line(cv, x+s*0.35f, y+s*0.28f, x+s*0.50f, y+s*0.50f, std::max(0.7f,s*0.014f), RGB(0x9A,0xB8,0xD2), 105);
