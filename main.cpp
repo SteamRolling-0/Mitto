@@ -3708,7 +3708,7 @@ static void BuildEditDlg(HWND h, EditDlgState* st)
     const int fx = pad + coverW + (c ? S(22) : S(30)), fw = W - fx - pad, half = (fw - S(16)) / 2;
     const int boxH = c ? S(36) : S(40), browseW = S(92), gap = S(10);
     const int rowPlain = S(24) + boxH + (c ? S(12) : S(18)), rowHelp = c ? rowPlain : rowPlain + S(22);
-    const int notesH = c ? S(64) : S(92), footerH = c ? S(64) : S(76);
+    const int notesH = c ? S(64) : S(92), footerH = c ? S(96) : S(104);
     int top = c ? S(64) : S(76);
 
     SetRect(&st->coverRc, pad, top, pad + coverW, top + coverH);
@@ -3736,7 +3736,7 @@ static void BuildEditDlg(HWND h, EditDlgState* st)
     y = std::max(y, (int)st->captionRc.bottom + S(100));
 
     SetRect(&st->footer, 0, y, W, y + footerH);
-    int by = y + (footerH - S(40)) / 2;
+    int by = y + footerH - S(48);
     AddDlgBtn(st, DB_SAVE, W - pad - S(140), by, S(140), S(40), st->isNew ? L"Add to library" : L"Save changes", BS_ACCENT);
     AddDlgBtn(st, DB_CANCEL, W - pad - S(140) - S(10) - S(100), by, S(100), S(40), L"Cancel", BS_SOFT);
     AddDlgBtn(st, DB_CLOSE, W - S(52), S(18), S(34), S(34), L"", BS_GHOST);
@@ -3810,18 +3810,12 @@ static void PaintEditDlg(HWND h, EditDlgState* st, Canvas& cv)
     HLine(cv, st->footer.left, st->footer.right, st->footer.top, T.line);
     if (!st->error.empty())
     {
-        // Reserve the footer's left-hand area for the validation message;
-        // centre it there so it never runs underneath Cancel or Save.
-        int right = st->width - S(300);
-        for (size_t i = 0; i < st->buttons.size(); ++i)
-        {
-            const DlgBtn& b = st->buttons[i];
-            if ((b.id == DB_CANCEL || b.id == DB_SAVE) && b.r.top >= st->footer.top)
-                right = std::min(right, (int)b.r.left - S(16));
-        }
-        RECT er = { pad, st->footer.top + S(12), std::max(pad + S(40), right), st->footer.bottom - S(2) };
+        // Give the validation message its own full-width row above the buttons.
+        // This keeps it centred in the dialog rather than in the leftover space
+        // to the left of Cancel and Save.
+        RECT er = { pad, st->footer.top + S(5), st->width - pad, st->footer.top + S(40) };
         Text(cv, st->error, er, g_fSmallSemi, st->missingConfirmed ? C_GOLD : C_RED,
-             DT_CENTER | DT_VCENTER | DT_WORDBREAK | DT_END_ELLIPSIS);
+             DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
 
     bool hasCustom = !st->pendingCover.empty() || (kind == COVER_CUSTOM);
