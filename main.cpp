@@ -4166,15 +4166,19 @@ static void PaintEditOverlay(Canvas& cv)
     float t = g_overlayProgress;
     float inv = 1.0f - t;
     float ease = 1.0f - inv * inv * inv;
-    float scale = 0.965f + 0.035f * ease;
+    // A clearly visible pop: start smaller and slightly lower, then grow
+    // into the centred final position while fading. The panel's layout bounds
+    // remain fixed, so this cannot leave the old-frame trails seen before.
+    float scale = 0.90f + 0.10f * ease;
+    float riseY = (float)S(16) * (1.0f - ease);
     int alpha = (int)(255.0f * ease + 0.5f);
     unsigned invAlpha = 255u - (unsigned)alpha;
     float cx = st->x + st->width * 0.5f;
     float cy = st->y + st->height * 0.5f;
     int left = (int)(cx + (sheetScreen.left - cx) * scale);
-    int top = (int)(cy + (sheetScreen.top - cy) * scale);
+    int top = (int)(cy + (sheetScreen.top - cy) * scale + riseY);
     int right = (int)(cx + (sheetScreen.right - cx) * scale + 0.5f);
-    int bottom = (int)(cy + (sheetScreen.bottom - cy) * scale + 0.5f);
+    int bottom = (int)(cy + (sheetScreen.bottom - cy) * scale + riseY + 0.5f);
     RECT dst = {
         std::max<LONG>(left, (LONG)cv.ox),
         std::max<LONG>(top, (LONG)cv.oy),
@@ -4184,7 +4188,7 @@ static void PaintEditOverlay(Canvas& cv)
     if (dst.right <= dst.left || dst.bottom <= dst.top) return;
     for (int y = dst.top; y < dst.bottom; ++y)
     {
-        int sy = (int)((y - cy) / scale + cy - sheetScreen.top);
+        int sy = (int)((y - cy - riseY) / scale + cy - sheetScreen.top);
         sy = ClampI(sy, 0, sheet.h - 1);
         DWORD* out = cv.px + (size_t)(y - cv.oy) * cv.w + (dst.left - cv.ox);
         for (int x = dst.left; x < dst.right; ++x, ++out)
