@@ -3650,7 +3650,10 @@ enum { ID_NAME = 200, ID_EXE, ID_ARGS, ID_DIR, ID_GENRE, ID_DEV, ID_NOTES };
 
 struct EditDlgState
 {
+    Game working;
     Game* game;
+    unsigned originalUid;
+    int x, y;
     Game  preview;           // copy used to render the live cover preview
     bool  isNew, ok, done, missingConfirmed, compact, animating;
     int   width, height, hover, press, animX, animY, animStartY;
@@ -4046,6 +4049,133 @@ static void DlgCommand(HWND h, EditDlgState* st, int id)
         st->done = true;
         break;
     }
+}
+
+static void PositionEditOverlay()
+{
+    if (!g_editDlg || !g_hMain) return;
+    EditDlgState* st = g_editDlg;
+    RECT rc;
+    GetClientRect(g_hMain, &rc);
+    st->x = (rc.right - st->width) / 2;
+    st->y = (rc.bottom - st->height) / 2;
+    if (st->x < S(12)) st->x = S(12);
+    if (st->y < S(12)) st->y = S(12);
+    for (size_t i = 0; i < st->fields.size(); ++i)
+    {
+        DlgField& f = st->fields[i];
+        int editX = st->x + f.box.left + S(12);
+        int editY = st->y + f.box.top + (f.edit == st->hNotes ? S(10) : (f.box.bottom - f.box.top - g_bodyFontH) / 2);
+        int editW = (f.box.right - f.box.left) - S(24);
+        int editH = f.edit == st->hNotes ? (f.box.bottom - f.box.top) - S(20) : g_bodyFontH;
+        MoveWindow(f.edit, editX, editY, editW, editH, FALSE);
+    }
+}
+
+static void PaintEditOverlay(Canvas& cv)
+{
+    if (!g_editDlg) return;
+    EditDlgState* st = g_editDlg;
+    RECT all = { cv.ox, cv.oy, cv.ox + cv.w, cv.oy + cv.h };
+    Shade(cv, all, C_BLACK, 118);
+    RECT local = { 0, 0, st->width, st->height };
+    Canvas sheet(NULL, local, st->x, st->y);
+    if (!sheet.px || !cv.px) return;
+    PaintEditDlg(g_hMain, st, sheet);
+    RECT dst = {
+        std::max(st->x, cv.ox), std::max(st->y, cv.oy),
+        std::min(st->x + st->width, cv.ox + cv.w),
+        std::min(st->y + st->height, cv.oy + cv.h)
+    };
+    if (dst.right <= dst.left || dst.bottom <= dst.top) return;
+    float t = g_overlayProgress;
+    float inv = 1.0f - t;
+    float ease = 1.0f - inv * inv * inv;
+    int alpha = (int)(255.0f * ease + 0.5f);
+    unsigned invAlpha = 255u - (unsigned)alpha;
+    for (int y = dst.top; y < dst.bottom; ++y)
+    {
+        DWORD* src = sheet.px + (size_t)(y - st->y) * sheet.w + (dst.left - st->x);
+        DWORD* out = cv.px + (size_t)(y - cv.oy) * cv.w + (dst.left - cv.ox);
+        for (int x = dst.left; x < dst.right; ++x, ++src, ++out)
+        {
+            unsigned rb = (((*src & 0x00FF00FFu) * (unsigned)alpha) +
+                           ((*out & 0x00FF00FFu) * invAlpha)) >> 8;
+            unsigned gg = (((*src & 0x0000FF00u) * (unsigned)alpha) +
+                           ((*out & 0x0000FF00u) * invAlpha)) >> 8;
+            *out = (rb & 0x00FF00FFu) | (gg & 0x0000FF00u);
+        }
+    }
+}
+
+static void CloseEditOverlay(bool save)
+{
+    if (!g_editDlg) return;
+    EditDlgState* st = g_editDlg;
+    if (save && st->ok)
+    {
+        if (st->isNew)
+        {
+            st->working.uid = g_nextUid++;
+            st->working.added = Now();
+            g_games.push_back(st->working);
+            SaveGames();
+            SetWindowTextW(g_hSearch, L"");
+            if (!InFilter(st->working, g_set.filter)) g_set.filter = F_ALL;
+            RebuildView();
+            Select(st->working.uid);
+            ShowToast(L"Added " + st->working.name + L" to your library", false);
+        }
+        else
+        {
+            Game* original = GameByUid(st->originalUid);
+            if (original)
+            {
+                PurgeIcons(*original);
+                *original = st->working;
+                PurgeCovers(st->originalUid);
+                SaveGames();
+                RebuildView();
+                ShowToast(L"Changes saved", false);
+            }
+        }
+    }
+    for (size_t i = 0; i < st->fields.size(); ++i)
+        if (st->fields[i].edit) DestroyWindow(st->fields[i].edit);
+    PurgeCovers(st->preview.uid);
+    delete st;
+    g_editDlg = NULL;
+    g_overlay = OV_NONE;
+    g_overlayProgress = 1.0f;
+    UpdateSearchVisibility();
+    Repaint();
+}
+
+static void StartEditOverlay(const Game& source, bool isNew)
+{
+    if (g_editDlg) CloseEditOverlay(false);
+    EditDlgState* st = new EditDlgState();
+    st->working = source;
+    st->game = &st->working;
+    st->originalUid = isNew ? 0 : source.uid;
+    st->isNew = isNew;
+    st->preview = source;
+    st->preview.uid = g_nextUid++;
+    RECT work;
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    RECT client;
+    GetClientRect(g_hMain, &client);
+    st->compact = (client.bottom - client.top) < S(740) || (client.right - client.left) < S(880);
+    g_editDlg = st;
+    BuildEditDlg(g_hMain, st);
+    PositionEditOverlay();
+    g_overlay = OV_EDIT;
+    g_overlayProgress = 0.0f;
+    g_overlayStartTick = GetTickCount();
+    SetTimer(g_hMain, TIMER_ANIM, 10, NULL);
+    ShowWindow(g_hSearch, SW_HIDE);
+    Repaint();
+    SetFocus(isNew && st->working.exe.empty() ? st->hExe : st->hName);
 }
 
 static LRESULT CALLBACK EditDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
