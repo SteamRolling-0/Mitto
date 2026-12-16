@@ -1317,15 +1317,18 @@ static void DrawLogo(Canvas& cv, int x, int y, int size)
 {
     const float s = (float)size;
     RECT tile = { x, y, x + size, y + size };
+    const float cx = x + s * 0.5f, cy = y + s * 0.5f;
 
-    // Quiet charcoal tile; keep the mark itself as the focal point.
+    // A quiet, deep charcoal surface with a little atmosphere in its centre.
     FillRoundRect(cv, tile, s * 0.23f,
-                  Mix(RGB(0x20,0x23,0x2B), RGB(0x2D,0x4C,0x70), 0.10),
-                  255, RGB(0x10,0x12,0x17), 2);
-    StrokeRoundRect(cv, tile, s * 0.23f, std::max(1.0f, s * 0.012f), C_WHITE, 22);
+                  Mix(RGB(0x1D,0x22,0x2C), RGB(0x2E,0x4A,0x69), 0.13),
+                  255, RGB(0x0D,0x11,0x18), 2);
+    FillCircle(cv, cx, cy - s*0.02f, s*0.39f, RGB(0x3D,0x79,0xB5), 12, &tile, s*0.23f);
+    FillCircle(cv, cx, cy - s*0.02f, s*0.29f, RGB(0x4D,0x8D,0xC8), 12, &tile, s*0.23f);
+    FillCircle(cv, cx, cy - s*0.02f, s*0.19f, RGB(0x6A,0xA0,0xD1), 9, &tile, s*0.23f);
+    StrokeRoundRect(cv, tile, s * 0.23f, std::max(1.0f, s * 0.012f), C_WHITE, 20);
 
-    // A compact, architectural M. The slight offset extrusion gives it
-    // physical depth without the glossy, exaggerated look of a 3D badge.
+    // Geometric M, lifted slightly from the surface by a soft, stepped shadow.
     const float p[24] = {
         x+s*0.19f, y+s*0.77f,
         x+s*0.19f, y+s*0.25f,
@@ -1340,16 +1343,38 @@ static void DrawLogo(Canvas& cv, int x, int y, int size)
         x+s*0.35f, y+s*0.51f,
         x+s*0.35f, y+s*0.77f
     };
-    float depth[24];
-    for (int i = 0; i < 24; i += 2) { depth[i] = p[i]; depth[i+1] = p[i+1] + s*0.035f; }
-    FillPolygon(cv, depth, 12, RGB(0x08,0x16,0x2A), 210);
+    float shadow[24];
+    for (int i = 0; i < 24; i += 2) { shadow[i] = p[i]; shadow[i+1] = p[i+1] + s*0.055f; }
+    FillPolygon(cv, shadow, 12, RGB(0x05,0x0B,0x14), 105);
+    for (int layer = 3; layer >= 1; --layer)
+    {
+        float side[24];
+        for (int i = 0; i < 24; i += 2)
+        {
+            side[i] = p[i] + s*0.002f*layer;
+            side[i+1] = p[i+1] + s*0.012f*layer;
+        }
+        FillPolygon(cv, side, 12, RGB(0x1B,0x3A,0x5D), 220);
+    }
     FillPolygon(cv, p, 12, RGB(0x3D,0x70,0xA8));
 
-    // Fine cool edge highlights add definition without a glossy finish.
-    Line(cv, x+s*0.205f, y+s*0.27f, x+s*0.205f, y+s*0.74f, std::max(0.7f,s*0.018f), RGB(0x91,0xB5,0xD3), 125);
-    Line(cv, x+s*0.205f, y+s*0.27f, x+s*0.345f, y+s*0.27f, std::max(0.7f,s*0.018f), RGB(0xA5,0xC1,0xD8), 135);
-    Line(cv, x+s*0.35f, y+s*0.28f, x+s*0.50f, y+s*0.50f, std::max(0.7f,s*0.014f), RGB(0x9A,0xB8,0xD2), 105);
-    Line(cv, x+s*0.50f, y+s*0.50f, x+s*0.65f, y+s*0.28f, std::max(0.7f,s*0.014f), RGB(0x9A,0xB8,0xD2), 105);
+    // A soft, directional sheen gives the face a curved, light-catching quality.
+    const float sheen[6] = {
+        x+s*0.205f, y+s*0.265f,
+        x+s*0.345f, y+s*0.265f,
+        x+s*0.495f, y+s*0.475f
+    };
+    FillPolygon(cv, sheen, 3, RGB(0xA0,0xC0,0xDE), 95);
+
+    // Fine highlights on the upper edges; keep the lower edges cool and quiet.
+    Line(cv, x+s*0.205f, y+s*0.27f, x+s*0.205f, y+s*0.73f,
+         std::max(0.7f,s*0.014f), RGB(0xA2,0xC2,0xDF), 150);
+    Line(cv, x+s*0.205f, y+s*0.27f, x+s*0.345f, y+s*0.27f,
+         std::max(0.7f,s*0.014f), RGB(0xB5,0xD0,0xE5), 165);
+    Line(cv, x+s*0.35f, y+s*0.28f, x+s*0.50f, y+s*0.50f,
+         std::max(0.7f,s*0.012f), RGB(0xA5,0xC2,0xDC), 115);
+    Line(cv, x+s*0.50f, y+s*0.50f, x+s*0.65f, y+s*0.28f,
+         std::max(0.7f,s*0.012f), RGB(0xA5,0xC2,0xDC), 115);
 }
 
 // ===========================================================================
