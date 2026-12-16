@@ -3819,7 +3819,7 @@ static void PaintEditDlg(HWND h, EditDlgState* st, Canvas& cv)
             if ((b.id == DB_CANCEL || b.id == DB_SAVE) && b.r.top >= st->footer.top)
                 right = std::min(right, (int)b.r.left - S(16));
         }
-        RECT er = { pad, st->footer.top + S(4), std::max(pad + S(40), right), st->footer.bottom - S(4) };
+        RECT er = { pad, st->footer.top + S(12), std::max(pad + S(40), right), st->footer.bottom - S(2) };
         Text(cv, st->error, er, g_fSmallSemi, st->missingConfirmed ? C_GOLD : C_RED,
              DT_CENTER | DT_VCENTER | DT_WORDBREAK | DT_END_ELLIPSIS);
     }
