@@ -3268,7 +3268,7 @@ static void PaintToast(Canvas& cv)
     if (g_toast.empty()) return;
     int tw = TextWidth(cv.dc, g_fBodySemi, g_toast);
     int available = (int)(g_rcGrid.right - g_rcGrid.left) - S(40);
-    int w = std::min(tw + S(g_toastError ? 82 : 68), available);
+    int w = std::min(tw + S(g_toastError ? 100 : 68), available);
     int h = S(g_toastError ? 52 : 46);
     int cx = (g_rcGrid.left + g_rcGrid.right) / 2;
     RECT r = { cx - w / 2, g_rcGrid.bottom - S(28) - h, cx + w / 2, g_rcGrid.bottom - S(28) };
@@ -3295,9 +3295,8 @@ static void PaintToast(Canvas& cv)
         FillCircle(cv, icx, icy, Sf(10), A);
         GlyphCheck(cv, icx, icy, Sf(10), A_INK);
     }
-    // Keep the message visually balanced beside the status icon.
-    int textLeft = r.left + S(g_toastError ? 46 : 44);
-    RECT tr = { textLeft, r.top + S(2), r.right - S(16), r.bottom - S(2) };
+    // Centre the message on the toast itself, leaving equal side margins.
+    RECT tr = { r.left + S(44), r.top + S(2), r.right - S(44), r.bottom - S(2) };
     Text(cv, g_toast, tr, g_fBodySemi, T.text,
          DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 }
@@ -3551,31 +3550,25 @@ static void PaintScene(Canvas& cv)
         g_tipText.clear();
         AddHot(all, H_OV_BG, 0, false);
 
-        // Settings is painted into its own full-window buffer so its entire
-        // sheet (including text, controls and shadow) can fade in together,
-        // just like the layered Add/Edit Game dialog.
-        Canvas sheet(NULL, all, 0, 0);
-        PaintSettings(sheet);
+        // Render Settings over a copy of the already-dimmed launcher, then
+        // blend the result back. Unchanged pixels stay identical, while the
+        // sheet, its text, controls and shadow all fade in as one surface.
+        RECT paintRect = { cv.ox, cv.oy, cv.ox + cv.w, cv.oy + cv.h };
+        Canvas sheet(NULL, paintRect, 0, 0);
         if (cv.px && sheet.px)
         {
+            memcpy(sheet.px, cv.px, (size_t)cv.w * (size_t)cv.h * sizeof(DWORD));
+            PaintSettings(sheet);
             int alpha = (int)(255.0f * overlayEase + 0.5f);
-            int left = std::max(cv.ox, all.left);
-            int top = std::max(cv.oy, all.top);
-            int right = std::min(cv.ox + cv.w, all.right);
-            int bottom = std::min(cv.oy + cv.h, all.bottom);
-            for (int py = top; py < bottom; ++py)
+            for (int i = 0, count = cv.w * cv.h; i < count; ++i)
             {
-                DWORD* dst = cv.px + (py - cv.oy) * cv.w + (left - cv.ox);
-                const DWORD* src = sheet.px + py * sheet.w + left;
-                for (int px = left; px < right; ++px, ++dst, ++src)
-                {
-                    unsigned sr = (*src >> 16) & 255, sg = (*src >> 8) & 255, sb = *src & 255;
-                    unsigned dr = (*dst >> 16) & 255, dg = (*dst >> 8) & 255, db = *dst & 255;
-                    unsigned rr = (sr * alpha + dr * (255 - alpha) + 127) / 255;
-                    unsigned rg = (sg * alpha + dg * (255 - alpha) + 127) / 255;
-                    unsigned rb = (sb * alpha + db * (255 - alpha) + 127) / 255;
-                    *dst = (rr << 16) | (rg << 8) | rb;
-                }
+                DWORD src = sheet.px[i], dst = cv.px[i];
+                unsigned sr = (src >> 16) & 255, sg = (src >> 8) & 255, sb = src & 255;
+                unsigned dr = (dst >> 16) & 255, dg = (dst >> 8) & 255, db = dst & 255;
+                unsigned rr = (sr * alpha + dr * (255 - alpha) + 127) / 255;
+                unsigned rg = (sg * alpha + dg * (255 - alpha) + 127) / 255;
+                unsigned rb = (sb * alpha + db * (255 - alpha) + 127) / 255;
+                cv.px[i] = (rr << 16) | (rg << 8) | rb;
             }
         }
     }
