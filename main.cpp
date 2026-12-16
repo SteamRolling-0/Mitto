@@ -2134,6 +2134,7 @@ static bool g_minimizedForGame = false;
 static int  g_gridCols = 1;
 static std::vector<RunningGame> g_running;
 static RECT g_accentSlider = { 0, 0, 0, 0 };
+static bool g_accentDrag = false;
 static bool g_rail = false;        // sidebar collapsed to icons
 static bool g_shortH = false;      // window too short for roomy sheets
 static std::wstring g_tipText;     // tooltip for rail icons (painted last)
@@ -3241,13 +3242,13 @@ static void PaintSettings(Canvas& cv)
 {
     // Compact variant for short windows (e.g. 800x600 screens): tighter spacing, no descriptions.
     const bool c = g_shortH;
-    const int labelGap = c ? S(22) : S(26), sectionGap = c ? S(12) : S(24);
+    const int labelGap = c ? S(18) : S(21), sectionGap = c ? S(10) : S(17);
     RECT cl;
     GetClientRect(g_hMain, &cl);
-    RECT r = SheetRect(std::min(S(580), (int)(cl.right - cl.left) - S(32)), c ? S(580) : S(800));
+    RECT r = SheetRect(std::min(S(620), (int)(cl.right - cl.left) - S(32)), c ? S(560) : S(760));
     Sheet(cv, r);
     AddHot(r, H_OV_PANEL, 0, false);
-    int pad = c ? S(24) : S(30);
+    int pad = c ? S(24) : S(34);
     int x0 = r.left + pad, x1 = r.right - pad, y = r.top + (c ? S(18) : S(26));
 
     RECT t = { x0, y, x1, y + S(30) };
@@ -3261,11 +3262,11 @@ static void PaintSettings(Canvas& cv)
     // accent colour
     SectionLabel(cv, x0, y, x1, L"ACCENT COLOUR");
     y += labelGap;
-    float step = std::min(Sf(46), (x1 - x0) / (float)ACCENT_COUNT);
-    float sr = c ? Sf(13) : Sf(15);
+    float step = (x1 - x0) / 9.0f;
+    float sr = c ? Sf(12) : Sf(14);
     for (int i = 0; i < ACCENT_COUNT; ++i)
     {
-        float cx = x0 + sr + Sf(3) + i * step, cy = y + sr + Sf(3);
+        float cx = x0 + step * (i + 0.5f), cy = y + sr + Sf(3);
         bool sel = g_set.accent == i, h = Hovered(H_SET_ACCENT, i);
         if (sel || h) Ring(cv, cx, cy, sr + Sf(5), Sf(2), sel ? kAccents[i].color : T.line);
         FillCircle(cv, cx, cy, sr, kAccents[i].color);
@@ -3273,23 +3274,31 @@ static void PaintSettings(Canvas& cv)
         RECT hit = { (int)(cx - sr - Sf(6)), (int)(cy - sr - Sf(6)), (int)(cx + sr + Sf(6)), (int)(cy + sr + Sf(6)) };
         AddHot(hit, H_SET_ACCENT, i);
     }
-    y += (int)(2 * sr) + S(6) + (c ? S(10) : S(14));
+    {
+        bool sel = g_set.accent == ACCENT_COUNT, h = Hovered(H_SET_ACCENT, ACCENT_COUNT);
+        float cx = x0 + step * (ACCENT_COUNT + 0.5f), cy = y + sr + Sf(3);
+        if (sel || h) Ring(cv, cx, cy, sr + Sf(5), Sf(2), sel ? A : T.line);
+        FillCircle(cv, cx, cy, sr, FromDw((DWORD)g_set.customAccent));
+        if (sel) GlyphCheck(cv, cx, cy, Sf(10), A_INK);
+        RECT hit = { (int)(cx - sr - Sf(6)), (int)(cy - sr - Sf(6)), (int)(cx + sr + Sf(6)), (int)(cy + sr + Sf(6)) };
+        AddHot(hit, H_SET_ACCENT, ACCENT_COUNT);
+    }
+    y += (int)(2 * sr) + S(5) + (c ? S(8) : S(11));
 
     // custom hue selector
-    SectionLabel(cv, x0, y, x1, L"CUSTOM COLOUR");
-    y += c ? S(18) : S(22);
     g_accentSlider.left = x0;
     g_accentSlider.right = x1;
     g_accentSlider.top = y;
     g_accentSlider.bottom = y + S(14);
-    const COLORREF hueStops[7] = { RGB(214,63,63), RGB(210,61,136), RGB(88,91,216), RGB(47,112,216), RGB(8,152,181), RGB(29,165,85), RGB(197,145,8) };
-    int segW = (g_accentSlider.right - g_accentSlider.left) / 6;
-    for (int k = 0; k < 6; ++k)
+    int hueWidth = g_accentSlider.right - g_accentSlider.left;
+    const int hueSteps = 72;
+    for (int k = 0; k < hueSteps; ++k)
     {
-        RECT hr = { g_accentSlider.left + k * segW, g_accentSlider.top,
-                   k == 5 ? g_accentSlider.right : g_accentSlider.left + (k + 1) * segW, g_accentSlider.bottom };
-        FillRoundRect(cv, hr, Sf(5), hueStops[k], 255, hueStops[k + 1], 1);
+        RECT hr = { g_accentSlider.left + hueWidth * k / hueSteps, g_accentSlider.top,
+                   g_accentSlider.left + hueWidth * (k + 1) / hueSteps + 1, g_accentSlider.bottom };
+        FillSolid(cv, hr, HueColor(360.0 * k / hueSteps));
     }
+    StrokeRoundRect(cv, g_accentSlider, Sf(6), 1.0f, T.line);
     int markerX = g_accentSlider.left;
     // Position the thumb by the hue of the current custom colour.
     COLORREF cc = FromDw((DWORD)g_set.customAccent);
@@ -3299,10 +3308,11 @@ static void PaintSettings(Canvas& cv)
     if (hue < 0) hue += 360.0;
     markerX = g_accentSlider.left + (int)((g_accentSlider.right - g_accentSlider.left) * hue / 360.0);
     FillCircle(cv, (float)markerX, (g_accentSlider.top + g_accentSlider.bottom) * 0.5f, Sf(9), C_WHITE);
-    Ring(cv, (float)markerX, (g_accentSlider.top + g_accentSlider.bottom) * 0.5f, Sf(8), Sf(2), T.base);
-    RECT hueHit = { x0, y - S(5), x1, y + S(24) };
+    FillCircle(cv, (float)markerX, (g_accentSlider.top + g_accentSlider.bottom) * 0.5f, Sf(5), cc);
+    Ring(cv, (float)markerX, (g_accentSlider.top + g_accentSlider.bottom) * 0.5f, Sf(9), Sf(1.5f), T.base);
+    RECT hueHit = { x0, y - S(7), x1, y + S(22) };
     AddHot(hueHit, H_SET_HUE);
-    y += S(30) + sectionGap;
+    y += S(25) + sectionGap;
 
     // background
     SectionLabel(cv, x0, y, x1, L"BACKGROUND");
@@ -3360,7 +3370,7 @@ static void PaintSettings(Canvas& cv)
     // toggles
     SectionLabel(cv, x0, y, x1, L"BEHAVIOUR");
     y += c ? S(14) : S(18);
-    int rowH = c ? S(34) : S(56);
+    int rowH = c ? S(32) : S(50);
     const wchar_t* names[4] = { L"Show titles under covers", L"Minimize while playing", L"Confirm before removing", L"Show search bar" };
     const wchar_t* descs[4] = { L"Display each game's title and last-played date beneath its cover",
                                 L"Minimise Mitto when a game launches and restore it when the game closes",
@@ -4816,6 +4826,18 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     {
         POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         SetCaptionHover(0);
+        if (g_accentDrag)
+        {
+            int width = g_accentSlider.right - g_accentSlider.left;
+            if (width > 0)
+            {
+                double hue = 360.0 * (double)ClampI(p.x - g_accentSlider.left, 0, width) / width;
+                g_set.customAccent = (int)ToDw(HueColor(hue));
+                g_set.accent = ACCENT_COUNT;
+                SettingsChanged(true);
+            }
+            return 0;
+        }
         if (g_drag)
         {
             Scroller& s = g_drag == 1 ? g_gridScroll : g_panelScroll;
@@ -4841,6 +4863,20 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         SetFocus(h);
         const Hot* ht = HotAt(p);
         if (!ht) return 0;
+        if (ht->id == H_SET_HUE)
+        {
+            g_accentDrag = true;
+            SetCapture(h);
+            int width = g_accentSlider.right - g_accentSlider.left;
+            if (width > 0)
+            {
+                double hue = 360.0 * (double)ClampI(p.x - g_accentSlider.left, 0, width) / width;
+                g_set.customAccent = (int)ToDw(HueColor(hue));
+                g_set.accent = ACCENT_COUNT;
+                SettingsChanged(true);
+            }
+            return 0;
+        }
         if (ht->id == H_GRID_THUMB || ht->id == H_PANEL_THUMB)
         {
             g_drag = ht->id == H_GRID_THUMB ? 1 : 2;
@@ -4858,6 +4894,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_LBUTTONUP:
     {
         POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        if (g_accentDrag) { g_accentDrag = false; ReleaseCapture(); Repaint(); return 0; }
         if (g_drag) { g_drag = 0; ReleaseCapture(); Repaint(); return 0; }
         int id = g_pressId, data = g_pressData;
         g_pressId = H_NONE;
