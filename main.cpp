@@ -3244,7 +3244,7 @@ static void PaintSettings(Canvas& cv)
     const int labelGap = c ? S(22) : S(26), sectionGap = c ? S(12) : S(24);
     RECT cl;
     GetClientRect(g_hMain, &cl);
-    RECT r = SheetRect(std::min(S(580), (int)(cl.right - cl.left) - S(32)), c ? S(580) : S(760));
+    RECT r = SheetRect(std::min(S(580), (int)(cl.right - cl.left) - S(32)), c ? S(580) : S(800));
     Sheet(cv, r);
     AddHot(r, H_OV_PANEL, 0, false);
     int pad = c ? S(24) : S(30);
@@ -3290,7 +3290,7 @@ static void PaintSettings(Canvas& cv)
                    k == 5 ? g_accentSlider.right : g_accentSlider.left + (k + 1) * segW, g_accentSlider.bottom };
         FillRoundRect(cv, hr, Sf(5), hueStops[k], 255, hueStops[k + 1], 1);
     }
-    int markerX = g_accentSlider.left + (int)((g_accentSlider.right - g_accentSlider.left) * (double)(g_set.customAccent >= 0 ? 0 : 0));
+    int markerX = g_accentSlider.left;
     // Position the thumb by the hue of the current custom colour.
     COLORREF cc = FromDw((DWORD)g_set.customAccent);
     double cr = GetRValue(cc) / 255.0, cg = GetGValue(cc) / 255.0, cb = GetBValue(cc) / 255.0;
