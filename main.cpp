@@ -4107,10 +4107,9 @@ static void PositionEditOverlay()
     int finalY = (rc.bottom - st->height) / 2;
     if (st->x < S(12)) st->x = S(12);
     if (finalY < S(12)) finalY = S(12);
-    // Settings keeps its sheet stationary and fades it in. Do the same
-    // here: moving this panel while invalidating only its current bounds leaves
-    // the previous frame exposed underneath, producing visible trails/flicker.
-    st->y = finalY;
+    float inv = 1.0f - g_overlayProgress;
+    float ease = 1.0f - inv * inv * inv;
+    st->y = finalY + (int)(S(8) * (1.0f - ease));
     for (size_t i = 0; i < st->fields.size(); ++i)
     {
         DlgField& f = st->fields[i];
@@ -4161,46 +4160,33 @@ static void PaintEditOverlay(Canvas& cv)
         }
     }
     PaintEditDlg(g_hMain, st, sheet);
-    // Pop the sheet in place, around its centre. Its layout position never
-    // changes, so the repaint region remains stable and cannot leave trails.
+    RECT dst = {
+        std::max<LONG>(sheetScreen.left, (LONG)cv.ox),
+        std::max<LONG>(sheetScreen.top, (LONG)cv.oy),
+        std::min<LONG>(sheetScreen.right, (LONG)cv.ox + (LONG)cv.w),
+        std::min<LONG>(sheetScreen.bottom, (LONG)cv.oy + (LONG)cv.h)
+    };
+    if (dst.right <= dst.left || dst.bottom <= dst.top) return;
     float t = g_overlayProgress;
     float inv = 1.0f - t;
     float ease = 1.0f - inv * inv * inv;
-    // A clearly visible pop: start smaller and slightly lower, then grow
-    // into the centred final position while fading. The panel's layout bounds
-    // remain fixed, so this cannot leave the old-frame trails seen before.
-    float scale = 0.90f + 0.10f * ease;
-    float riseY = (float)S(16) * (1.0f - ease);
     int alpha = (int)(255.0f * ease + 0.5f);
     unsigned invAlpha = 255u - (unsigned)alpha;
-    float cx = st->x + st->width * 0.5f;
-    float cy = st->y + st->height * 0.5f;
-    int left = (int)(cx + (sheetScreen.left - cx) * scale);
-    int top = (int)(cy + (sheetScreen.top - cy) * scale + riseY);
-    int right = (int)(cx + (sheetScreen.right - cx) * scale + 0.5f);
-    int bottom = (int)(cy + (sheetScreen.bottom - cy) * scale + riseY + 0.5f);
-    RECT dst = {
-        std::max<LONG>(left, (LONG)cv.ox),
-        std::max<LONG>(top, (LONG)cv.oy),
-        std::min<LONG>(right, (LONG)cv.ox + (LONG)cv.w),
-        std::min<LONG>(bottom, (LONG)cv.oy + (LONG)cv.h)
-    };
-    if (dst.right <= dst.left || dst.bottom <= dst.top) return;
-    for (int y = dst.top; y < dst.bottom; ++y)
+    if (!BlendCanvases(cv, dst.left, dst.top, dst.right - dst.left, dst.bottom - dst.top,
+                       sheet, dst.left - st->x, dst.top - st->y, (BYTE)alpha))
     {
-        int sy = (int)((y - cy - riseY) / scale + cy - sheetScreen.top);
-        sy = ClampI(sy, 0, sheet.h - 1);
-        DWORD* out = cv.px + (size_t)(y - cv.oy) * cv.w + (dst.left - cv.ox);
-        for (int x = dst.left; x < dst.right; ++x, ++out)
+        for (int y = dst.top; y < dst.bottom; ++y)
         {
-            int sx = (int)((x - cx) / scale + cx - sheetScreen.left);
-            sx = ClampI(sx, 0, sheet.w - 1);
-            DWORD src = sheet.px[(size_t)sy * sheet.w + sx];
-            unsigned rb = (((src & 0x00FF00FFu) * (unsigned)alpha) +
-                           ((*out & 0x00FF00FFu) * invAlpha)) >> 8;
-            unsigned gg = (((src & 0x0000FF00u) * (unsigned)alpha) +
-                           ((*out & 0x0000FF00u) * invAlpha)) >> 8;
-            *out = (rb & 0x00FF00FFu) | (gg & 0x0000FF00u);
+            DWORD* src = sheet.px + (size_t)(y - sheetScreen.top) * sheet.w + (dst.left - sheetScreen.left);
+            DWORD* out = cv.px + (size_t)(y - cv.oy) * cv.w + (dst.left - cv.ox);
+            for (int x = dst.left; x < dst.right; ++x, ++src, ++out)
+            {
+                unsigned rb = (((*src & 0x00FF00FFu) * (unsigned)alpha) +
+                               ((*out & 0x00FF00FFu) * invAlpha)) >> 8;
+                unsigned gg = (((*src & 0x0000FF00u) * (unsigned)alpha) +
+                               ((*out & 0x0000FF00u) * invAlpha)) >> 8;
+                *out = (rb & 0x00FF00FFu) | (gg & 0x0000FF00u);
+            }
         }
     }
 }
