@@ -1312,84 +1312,119 @@ static void FillRoundTri(Canvas& cv, const float* v, float rad, COLORREF c, int 
     FillPolygon(cv, pts, n / 2, c, opacity);
 }
 
-// The app logo: a forward-driving, faceted M on a charcoal tile.
+// The app logo: a centred, exactly mirrored M with accent-derived shading.
 static void DrawLogo(Canvas& cv, int x, int y, int size)
 {
     const float s = (float)size;
     RECT tile = { x, y, x + size, y + size };
 
-    // Dark glass tile with a restrained blue edge glow.
+    // Keep the tile neutral so every accent remains legible.
     FillRoundRect(cv, tile, s * 0.23f,
-                  RGB(0x0B,0x12,0x20), 255, RGB(0x05,0x09,0x12), 2);
-    FillCircle(cv, x+s*0.56f, y+s*0.47f, s*0.39f, RGB(0x08,0x55,0xB5), 22, &tile, s*0.23f);
-    FillCircle(cv, x+s*0.56f, y+s*0.47f, s*0.27f, RGB(0x08,0x79,0xD8), 12, &tile, s*0.23f);
+                  RGB(0x0B,0x14,0x25), 255,
+                  RGB(0x19,0x29,0x40), 2);
     StrokeRoundRect(cv, tile, s * 0.23f, std::max(1.0f, s * 0.012f),
-                    RGB(0x4D,0x91,0xD4), 48);
+                    Mix(A, RGB(0x52,0x69,0x87), 0.68), 52);
 
-    // One continuous, rising ribbon: the open left sweep and high right
-    // shoulder give the M a sense of acceleration rather than a static typeface.
-    const float p[26] = {
-        x+s*0.13f, y+s*0.69f,
-        x+s*0.30f, y+s*0.25f,
-        x+s*0.38f, y+s*0.25f,
-        x+s*0.56f, y+s*0.49f,
-        x+s*0.78f, y+s*0.22f,
-        x+s*0.86f, y+s*0.22f,
-        x+s*0.86f, y+s*0.70f,
-        x+s*0.72f, y+s*0.81f,
-        x+s*0.72f, y+s*0.51f,
-        x+s*0.55f, y+s*0.72f,
-        x+s*0.37f, y+s*0.51f,
-        x+s*0.24f, y+s*0.78f,
-        x+s*0.13f, y+s*0.69f
+    // Every right-hand coordinate is the exact mirror of the left-hand
+    // coordinate around x = 0.5. The shared centre points keep the M aligned.
+    const float p[38] = {
+        x+s*0.5000f, y+s*0.4414f,
+        x+s*0.2539f, y+s*0.3018f,
+        x+s*0.2393f, y+s*0.3164f,
+        x+s*0.2393f, y+s*0.6621f,
+        x+s*0.2520f, y+s*0.6729f,
+        x+s*0.3447f, y+s*0.6152f,
+        x+s*0.3545f, y+s*0.5977f,
+        x+s*0.3545f, y+s*0.4883f,
+        x+s*0.4883f, y+s*0.5713f,
+        x+s*0.5000f, y+s*0.5791f,
+        x+s*0.5117f, y+s*0.5713f,
+        x+s*0.6455f, y+s*0.4883f,
+        x+s*0.6455f, y+s*0.5977f,
+        x+s*0.6553f, y+s*0.6152f,
+        x+s*0.7480f, y+s*0.6729f,
+        x+s*0.7607f, y+s*0.6621f,
+        x+s*0.7607f, y+s*0.3164f,
+        x+s*0.7461f, y+s*0.3018f,
+        x+s*0.5000f, y+s*0.4414f
     };
-    float shadow[26];
-    for (int i = 0; i < 26; i += 2)
+
+    // Accent-derived tonal range. The hue follows the selected accent while
+    // the light and dark mixes preserve the logo's folded, dimensional finish.
+    const COLORREF face       = Mix(A, C_WHITE, 0.10);
+    const COLORREF upper      = Mix(A, C_WHITE, 0.48);
+    const COLORREF upperSoft  = Mix(A, C_WHITE, 0.29);
+    const COLORREF lower      = Mix(A, C_BLACK, 0.34);
+    const COLORREF deep       = Mix(A, C_BLACK, 0.52);
+    const COLORREF edge       = Mix(A, C_BLACK, 0.42);
+
+    float shadow[38];
+    for (int i = 0; i < 38; i += 2)
     {
-        shadow[i] = p[i] + s*0.006f;
-        shadow[i+1] = p[i+1] + s*0.055f;
+        shadow[i] = p[i] + s * 0.002f;
+        shadow[i + 1] = p[i + 1] + s * 0.012f;
     }
-    FillPolygon(cv, shadow, 13, RGB(0x02,0x07,0x12), 150);
-    for (int layer = 4; layer >= 1; --layer)
-    {
-        float side[26];
-        for (int i = 0; i < 26; i += 2)
-        {
-            side[i] = p[i] + s*0.002f*layer;
-            side[i+1] = p[i+1] + s*0.010f*layer;
-        }
-        FillPolygon(cv, side, 13, RGB(0x05,0x35,0x78), 225);
-    }
+    FillPolygon(cv, shadow, 19, RGB(0x02,0x07,0x12), 145);
 
-    // Blue-to-cyan face and two restrained light-catching facets.
-    FillPolygon(cv, p, 13, RGB(0x08,0x75,0xD7));
-    const float leftFacet[8] = {
-        x+s*0.30f, y+s*0.265f,
-        x+s*0.38f, y+s*0.265f,
-        x+s*0.55f, y+s*0.495f,
-        x+s*0.46f, y+s*0.57f
-    };
-    FillPolygon(cv, leftFacet, 4, RGB(0xB5,0xE8,0xFF), 85);
-    const float rightFacet[8] = {
-        x+s*0.565f, y+s*0.49f,
-        x+s*0.78f, y+s*0.235f,
-        x+s*0.85f, y+s*0.235f,
-        x+s*0.65f, y+s*0.59f
-    };
-    FillPolygon(cv, rightFacet, 4, RGB(0x9B,0xE5,0xFF), 100);
-    const float fold[6] = {
-        x+s*0.46f, y+s*0.57f,
-        x+s*0.55f, y+s*0.72f,
-        x+s*0.65f, y+s*0.59f
-    };
-    FillPolygon(cv, fold, 3, RGB(0x04,0x43,0x9A), 105);
+    // Main M silhouette.
+    FillPolygon(cv, p, 19, face);
 
-    Line(cv, x+s*0.30f, y+s*0.27f, x+s*0.38f, y+s*0.27f,
-         std::max(0.7f,s*0.013f), RGB(0xD8,0xF4,0xFF), 190);
-    Line(cv, x+s*0.78f, y+s*0.24f, x+s*0.85f, y+s*0.24f,
-         std::max(0.7f,s*0.013f), RGB(0xE0,0xF8,0xFF), 200);
-    Line(cv, x+s*0.85f, y+s*0.25f, x+s*0.85f, y+s*0.68f,
-         std::max(0.7f,s*0.010f), RGB(0x7B,0xC9,0xFF), 135);
+    // Matching upper-left and upper-right lit faces.
+    const float topFacet[14] = {
+        x+s*0.2539f, y+s*0.3018f,
+        x+s*0.4883f, y+s*0.4414f,
+        x+s*0.5000f, y+s*0.4482f,
+        x+s*0.5117f, y+s*0.4414f,
+        x+s*0.7461f, y+s*0.3018f,
+        x+s*0.5117f, y+s*0.4268f,
+        x+s*0.5000f, y+s*0.4336f
+    };
+    FillPolygon(cv, topFacet, 7, upper, 105);
+
+    // Lower outer legs, mirrored around the centre.
+    const float leftLower[10] = {
+        x+s*0.2393f, y+s*0.5000f,
+        x+s*0.3545f, y+s*0.4883f,
+        x+s*0.3545f, y+s*0.5977f,
+        x+s*0.3447f, y+s*0.6152f,
+        x+s*0.2520f, y+s*0.6729f
+    };
+    const float rightLower[10] = {
+        x+s*0.7607f, y+s*0.5000f,
+        x+s*0.6455f, y+s*0.4883f,
+        x+s*0.6455f, y+s*0.5977f,
+        x+s*0.6553f, y+s*0.6152f,
+        x+s*0.7480f, y+s*0.6729f
+    };
+    FillPolygon(cv, leftLower, 5, lower, 68);
+    FillPolygon(cv, rightLower, 5, lower, 68);
+
+    // Recessed inner folds: same shape and opacity on both sides.
+    const float leftFold[8] = {
+        x+s*0.3545f, y+s*0.4883f,
+        x+s*0.5000f, y+s*0.5791f,
+        x+s*0.5000f, y+s*0.6070f,
+        x+s*0.3545f, y+s*0.5230f
+    };
+    const float rightFold[8] = {
+        x+s*0.6455f, y+s*0.4883f,
+        x+s*0.5000f, y+s*0.5791f,
+        x+s*0.5000f, y+s*0.6070f,
+        x+s*0.6455f, y+s*0.5230f
+    };
+    FillPolygon(cv, leftFold, 4, deep, 58);
+    FillPolygon(cv, rightFold, 4, deep, 58);
+
+    // Subtle highlight along the upper ribbon, plus a restrained central
+    // crease. Both details use the selected accent's tonal family.
+    Line(cv, x+s*0.260f, y+s*0.309f, x+s*0.488f, y+s*0.444f,
+         std::max(0.7f, s*0.010f), upperSoft, 105);
+    Line(cv, x+s*0.764f, y+s*0.309f, x+s*0.512f, y+s*0.444f,
+         std::max(0.7f, s*0.010f), upperSoft, 105);
+    Line(cv, x+s*0.3545f, y+s*0.493f, x+s*0.500f, y+s*0.584f,
+         std::max(0.7f, s*0.009f), edge, 72);
+    Line(cv, x+s*0.6455f, y+s*0.493f, x+s*0.500f, y+s*0.584f,
+         std::max(0.7f, s*0.009f), edge, 72);
 }
 
 static int CALLBACK FontFoundProc(const LOGFONTW*, const TEXTMETRICW*, DWORD, LPARAM lp)
