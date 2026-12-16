@@ -3526,22 +3526,18 @@ static void PaintScene(Canvas& cv)
     }
     if (g_overlay == OV_SETTINGS)
     {
-        // Keep the actual launcher visible behind Settings and dim it gently.
+        // Keep the launcher as the real backdrop. Shade it first, then draw
+        // only the floating Settings sheet above it; do not composite a
+        // full-window settings frame over the launcher.
         RECT all;
         GetClientRect(g_hMain, &all);
         float overlayInv = 1.0f - g_overlayProgress;
         float overlayEase = 1.0f - overlayInv * overlayInv * overlayInv;
         Shade(cv, all, C_BLACK, (int)(118.0f * overlayEase));
-        // Preserve the dimmed launcher as the underlay; only the settings
-        // surface is composited over it as the entrance animation progresses.
-        std::vector<DWORD> underlay(cv.px, cv.px + (size_t)cv.w * cv.h);
         g_hots.clear();
         g_tipText.clear();
         AddHot(all, H_OV_BG, 0, false);
         PaintSettings(cv);
-        int opacity = (int)(255.0f * overlayEase);
-        for (size_t i = 0; i < underlay.size(); ++i)
-            cv.px[i] = ToDw(Mix(FromDw(underlay[i]), FromDw(cv.px[i]), opacity / 255.0));
     }
     else if (g_overlay != OV_NONE)
     {
