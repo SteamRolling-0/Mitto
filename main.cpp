@@ -3599,10 +3599,10 @@ static void PaintScene(Canvas& cv)
         int sheetH = compact ? S(680) : S(940);
         RECT panel = SheetRect(sheetW, sheetH);
         RECT paintRect = {
-            std::max(client.left, panel.left - S(56)),
-            std::max(client.top, panel.top - S(56)),
-            std::min(client.right, panel.right + S(56)),
-            std::min(client.bottom, panel.bottom + S(56))
+            std::max<LONG>(client.left, (LONG)panel.left - (LONG)S(56)),
+            std::max<LONG>(client.top, (LONG)panel.top - (LONG)S(56)),
+            std::min<LONG>(client.right, (LONG)panel.right + (LONG)S(56)),
+            std::min<LONG>(client.bottom, (LONG)panel.bottom + (LONG)S(56))
         };
         Canvas sheet(NULL, paintRect, 0, 0);
         if (cv.px && sheet.px)
@@ -5384,10 +5384,10 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                                       g_shortH ? S(680) : S(940));
                 }
                 RECT dirty = {
-                    std::max(client.left, panel.left - margin),
-                    std::max(client.top, panel.top - margin),
-                    std::min(client.right, panel.right + margin),
-                    std::min(client.bottom, panel.bottom + margin)
+                    std::max<LONG>(client.left, (LONG)panel.left - (LONG)margin),
+                    std::max<LONG>(client.top, (LONG)panel.top - (LONG)margin),
+                    std::min<LONG>(client.right, (LONG)panel.right + (LONG)margin),
+                    std::min<LONG>(client.bottom, (LONG)panel.bottom + (LONG)margin)
                 };
                 InvalidateRect(h, &dirty, FALSE);
             }
