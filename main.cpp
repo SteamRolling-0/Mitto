@@ -4124,7 +4124,7 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
     st.compact = (work.bottom - work.top) < S(740) || (work.right - work.left) < S(880);
 
     DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
-    HWND dlg = CreateWindowExW(WS_EX_LAYERED, L"GameLauncherEditDlg", isNew ? L"Add a game" : L"Edit game",
+    HWND dlg = CreateWindowExW(WS_EX_LAYERED | WS_EX_COMPOSITED, L"GameLauncherEditDlg", isNew ? L"Add a game" : L"Edit game",
                                style, 0, 0, 100, 100, owner, NULL, g_hInst, &st);
     if (!dlg) return false;
     int w = st.width, h = st.height;
@@ -4135,7 +4135,7 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
     if (y < work.top) y = work.top;
     // Match Settings: fade the finished dialog in while the whole window
     // rises gently into place. Never resize or clip the cover and controls.
-    const int frames = 20; // 20 x 15 ms = same 300 ms duration as Settings
+    const int frames = 17; // 17 x 15 ms = 255 ms; a little quicker without feeling abrupt
     const int startY = y + S(8);
     SetWindowPos(dlg, NULL, x, startY, w, h,
                  SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
@@ -4155,6 +4155,10 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
         UpdateWindow(dlg);
         Sleep(15);
     }
+    // Flush the parent and every native child control together before activation.
+    // WS_EX_COMPOSITED keeps EDIT controls from repainting as a separate flickering layer.
+    RedrawWindow(dlg, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN |
+                                  RDW_UPDATENOW | RDW_FRAME);
     // Keep the top-level window layered at full opacity until it is destroyed.
     // Toggling WS_EX_LAYERED off here caused the end-of-animation flash.
     SetForegroundWindow(dlg);
