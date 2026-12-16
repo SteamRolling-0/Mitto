@@ -1315,26 +1315,46 @@ static void FillRoundTri(Canvas& cv, const float* v, float rad, COLORREF c, int 
     FillPolygon(cv, pts, n / 2, c, opacity);
 }
 
-// The app logo: a dark glass tile tinted with the accent and a white play triangle.
+// The app logo: a calm accent tile with a custom open-portal mark.
 static void DrawLogo(Canvas& cv, int x, int y, int size)
 {
     float s = (float)size;
-    RECT r = { x, y, x + size, y + size };
-    float rad = s * 0.26f;
-    float cx = x + s * 0.5f, cy = y + s * 0.5f;
+    RECT tile = { x, y, x + size, y + size };
+    float corner = s * 0.27f;
 
-    // tile: near-black with a hint of the accent, lighter at the top
-    FillRoundRect(cv, r, rad, Mix(RGB(0x24, 0x25, 0x2E), A, 0.16), 255, Mix(RGB(0x0E, 0x0F, 0x14), A, 0.06), 2);
-    // hairline rim, brighter along the top edge
-    StrokeRoundRect(cv, r, rad, std::max(1.0f, s * 0.012f), C_WHITE, 34);
-    RECT sheen = r;
-    FadeRoundRect(cv, sheen, rad, C_WHITE, 20, 0);
+    // Muted accent tile, with a restrained highlight and a fine rim.
+    FillRoundRect(cv, tile, corner, Mix(A, C_WHITE, 0.10), 255, Mix(A, RGB(0x25, 0x35, 0x4B), 0.18), 2);
+    StrokeRoundRect(cv, tile, corner, std::max(1.0f, s * 0.018f), C_WHITE, 42);
 
-    // play triangle, optically centred
-    float h = s * 0.44f, w = h * 0.90f;
-    float lx = cx - w * 0.40f;
-    float tri[6] = { lx, cy - h / 2, lx + w, cy, lx, cy + h / 2 };
-    FillRoundTri(cv, tri, s * 0.05f, C_WHITE);
+    // Three soft bars form an open doorway; the arrow suggests launching out.
+    float bar = std::max(1.5f, s * 0.105f);
+    float radius = bar * 0.5f;
+    RECT left = {
+        x + (int)(s * 0.25f), y + (int)(s * 0.25f),
+        x + (int)(s * 0.25f + bar), y + (int)(s * 0.75f)
+    };
+    RECT top = {
+        x + (int)(s * 0.25f), y + (int)(s * 0.25f),
+        x + (int)(s * 0.69f), y + (int)(s * 0.25f + bar)
+    };
+    RECT bottom = {
+        x + (int)(s * 0.25f), y + (int)(s * 0.75f - bar),
+        x + (int)(s * 0.69f), y + (int)(s * 0.75f)
+    };
+    FillRoundRect(cv, left, radius, C_WHITE);
+    FillRoundRect(cv, top, radius, C_WHITE);
+    FillRoundRect(cv, bottom, radius, C_WHITE);
+
+    float h = s * 0.34f;
+    float w = h * 0.78f;
+    float cx = x + s * 0.62f;
+    float cy = y + s * 0.50f;
+    float arrow[6] = {
+        cx - w * 0.42f, cy - h * 0.50f,
+        cx + w * 0.58f, cy,
+        cx - w * 0.42f, cy + h * 0.50f
+    };
+    FillRoundTri(cv, arrow, std::max(0.8f, s * 0.025f), C_WHITE);
 }
 
 // ===========================================================================
