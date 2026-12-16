@@ -3590,6 +3590,8 @@ static void PaintScene(Canvas& cv)
         GetClientRect(g_hMain, &all);
         FillRoundRect(cv, all, 0.0f, T.base, 255,
                       Mix(T.base, T.side, g_set.theme == 0 ? 0.42 : 0.18), 2);
+        g_hots.clear();
+        g_tipText.clear();
         AddHot(all, H_OV_BG, 0, false);
         PaintSettings(cv);
     }
