@@ -4842,7 +4842,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 double hue = 360.0 * (double)ClampI(p.x - g_accentSlider.left, 0, width) / width;
                 g_set.customAccent = (int)ToDw(HueColor(hue));
                 g_set.accent = ACCENT_COUNT;
-                SettingsChanged(true);
+                PreviewCustomAccent();
             }
             return 0;
         }
