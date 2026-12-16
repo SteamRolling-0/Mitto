@@ -1874,7 +1874,9 @@ static void RenderAutoCover(Bitmap32& out, int w, int h, const Game& g)
     Canvas cv(NULL, all, 0, 0);
     if (!cv.px) return;
     const IconSet& ic = GetIcons(g);
-    COLORREF acc = ic.accent;
+    // Automatic cover backgrounds follow the launcher's selected accent;
+    // the extracted game icon itself remains unchanged.
+    COLORREF acc = A;
 
     COLORREF c1 = Mix(acc, C_BLACK, 0.25), c2 = Mix(acc, C_BLACK, 0.80);
     for (int y = 0; y < h; ++y)
