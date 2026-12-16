@@ -3292,10 +3292,18 @@ static RECT SheetRect(int w, int h)
 {
     RECT c;
     GetClientRect(g_hMain, &c);
-    float enter = 1.0f - g_overlayProgress;
-    enter = enter * enter * (3.0f - 2.0f * enter); // smoothstep easing
-    int cx = (c.left + c.right) / 2, cy = (c.top + c.bottom) / 2 + S(10) + (int)(enter * S(30));
+    float p = g_overlayProgress;
+    if (p < 0.0f) p = 0.0f;
+    if (p > 1.0f) p = 1.0f;
+    // Ease out smoothly: a small, restrained scale-up with no sliding panel effect.
+    float inv = 1.0f - p;
+    float ease = 1.0f - inv * inv * inv;
+    float scale = 0.965f + 0.035f * ease;
+    w = (int)(w * scale);
+    h = (int)(h * scale);
     h = std::min(h, (int)(c.bottom - c.top) - S(40));
+    int cx = (c.left + c.right) / 2;
+    int cy = (c.top + c.bottom) / 2 + (int)((1.0f - ease) * S(12));
     RECT r = { cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2 };
     return r;
 }
@@ -3516,7 +3524,8 @@ static void PaintScene(Canvas& cv)
         // Settings is a separate, fully opaque surface.
         RECT all;
         GetClientRect(g_hMain, &all);
-        FillRoundRect(cv, all, 0.0f, T.base, 255,
+        int backdropOpacity = (int)(255.0f * g_overlayProgress);
+        FillRoundRect(cv, all, 0.0f, T.base, backdropOpacity,
                       Mix(T.base, T.side, g_set.theme == 0 ? 0.42 : 0.18), 2);
         g_hots.clear();
         g_tipText.clear();
@@ -4109,7 +4118,7 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
     st.compact = (work.bottom - work.top) < S(740) || (work.right - work.left) < S(880);
 
     DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
-    HWND dlg = CreateWindowExW(0, L"GameLauncherEditDlg", isNew ? L"Add a game" : L"Edit game",
+    HWND dlg = CreateWindowExW(WS_EX_LAYERED, L"GameLauncherEditDlg", isNew ? L"Add a game" : L"Edit game",
                                style, 0, 0, 100, 100, owner, NULL, g_hInst, &st);
     if (!dlg) return false;
     int w = st.width, h = st.height;
@@ -4118,12 +4127,32 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
     if (y + h > work.bottom) y = work.bottom - h;
     if (x < work.left) x = work.left;
     if (y < work.top) y = work.top;
-    SetWindowPos(dlg, NULL, x, y, w, h, SWP_NOZORDER | SWP_FRAMECHANGED);
+    // Start slightly smaller and transparent, then fade and gently scale into place.
+    int startW = (int)(w * 0.965f), startH = (int)(h * 0.965f);
+    SetWindowPos(dlg, NULL, x + (w - startW) / 2, y + (h - startH) / 2,
+                 startW, startH, SWP_NOZORDER | SWP_FRAMECHANGED);
 
     EnableWindow(owner, FALSE);
-    // AnimateWindow must reveal a hidden window; calling ShowWindow first makes
-    // the animation a no-op on some Windows versions.
-    AnimateWindow(dlg, 220, AW_SLIDE | AW_VER_NEGATIVE | AW_ACTIVATE);
+    const int frames = 16;
+    for (int frame = 0; frame <= frames; ++frame)
+    {
+        float t = (float)frame / (float)frames;
+        float inv = 1.0f - t;
+        float ease = 1.0f - inv * inv * inv;
+        int cw = startW + (int)((w - startW) * ease);
+        int ch = startH + (int)((h - startH) * ease);
+        int cx = x + (w - cw) / 2, cy = y + (h - ch) / 2;
+        SetWindowPos(dlg, NULL, cx, cy, cw, ch,
+                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        SetLayeredWindowAttributes(dlg, 0, (BYTE)(255.0f * ease), LWA_ALPHA);
+        UpdateWindow(dlg);
+        Sleep(12);
+    }
+    SetLayeredWindowAttributes(dlg, 0, 255, LWA_ALPHA);
+    SetWindowLongW(dlg, GWL_EXSTYLE, GetWindowLongW(dlg, GWL_EXSTYLE) & ~WS_EX_LAYERED);
+    SetWindowPos(dlg, NULL, x, y, w, h,
+                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    SetForegroundWindow(dlg);
     SetFocus(isNew && game.exe.empty() ? st.hExe : st.hName);
 
     MSG m;
@@ -4139,8 +4168,7 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
     }
     if (r == 0) PostQuitMessage((int)m.wParam);
 
-    // Match the settings sheet's reverse slide when the dialog is dismissed.
-    AnimateWindow(dlg, 180, AW_HIDE | AW_SLIDE | AW_VER_POSITIVE);
+    // Avoid the old vertical slide, which exposed a black strip while closing.
     EnableWindow(owner, TRUE);
     DestroyWindow(dlg);
     SetForegroundWindow(owner);
@@ -5163,7 +5191,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             } else g_buttonHoverProgress = hoverTarget;
             if (g_themeFade > 0) { g_themeFade = std::max(0, g_themeFade - 18); active = true; }
             if (g_overlay != OV_NONE && g_overlayProgress < 1.0f) {
-                g_overlayProgress = std::min(1.0f, g_overlayProgress + 0.08f);
+                g_overlayProgress = std::min(1.0f, g_overlayProgress + 0.12f);
                 active = true;
             }
             for (int i = 0; i < 4; ++i) if (g_togglePosition[i] >= 0.0f) {
