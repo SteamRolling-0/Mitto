@@ -4107,9 +4107,10 @@ static void PositionEditOverlay()
     int finalY = (rc.bottom - st->height) / 2;
     if (st->x < S(12)) st->x = S(12);
     if (finalY < S(12)) finalY = S(12);
-    float inv = 1.0f - g_overlayProgress;
-    float ease = 1.0f - inv * inv * inv;
-    st->y = finalY + (int)(S(8) * (1.0f - ease));
+    // Settings keeps its sheet stationary and fades it in. Do the same
+    // here: moving this panel while invalidating only its current bounds leaves
+    // the previous frame exposed underneath, producing visible trails/flicker.
+    st->y = finalY;
     for (size_t i = 0; i < st->fields.size(); ++i)
     {
         DlgField& f = st->fields[i];
