@@ -4161,33 +4161,42 @@ static void PaintEditOverlay(Canvas& cv)
         }
     }
     PaintEditDlg(g_hMain, st, sheet);
-    RECT dst = {
-        std::max<LONG>(sheetScreen.left, (LONG)cv.ox),
-        std::max<LONG>(sheetScreen.top, (LONG)cv.oy),
-        std::min<LONG>(sheetScreen.right, (LONG)cv.ox + (LONG)cv.w),
-        std::min<LONG>(sheetScreen.bottom, (LONG)cv.oy + (LONG)cv.h)
-    };
-    if (dst.right <= dst.left || dst.bottom <= dst.top) return;
+    // Pop the sheet in place, around its centre. Its layout position never
+    // changes, so the repaint region remains stable and cannot leave trails.
     float t = g_overlayProgress;
     float inv = 1.0f - t;
     float ease = 1.0f - inv * inv * inv;
+    float scale = 0.965f + 0.035f * ease;
     int alpha = (int)(255.0f * ease + 0.5f);
     unsigned invAlpha = 255u - (unsigned)alpha;
-    if (!BlendCanvases(cv, dst.left, dst.top, dst.right - dst.left, dst.bottom - dst.top,
-                       sheet, dst.left - st->x, dst.top - st->y, (BYTE)alpha))
+    float cx = st->x + st->width * 0.5f;
+    float cy = st->y + st->height * 0.5f;
+    int left = (int)(cx + (sheetScreen.left - cx) * scale);
+    int top = (int)(cy + (sheetScreen.top - cy) * scale);
+    int right = (int)(cx + (sheetScreen.right - cx) * scale + 0.5f);
+    int bottom = (int)(cy + (sheetScreen.bottom - cy) * scale + 0.5f);
+    RECT dst = {
+        std::max<LONG>(left, (LONG)cv.ox),
+        std::max<LONG>(top, (LONG)cv.oy),
+        std::min<LONG>(right, (LONG)cv.ox + (LONG)cv.w),
+        std::min<LONG>(bottom, (LONG)cv.oy + (LONG)cv.h)
+    };
+    if (dst.right <= dst.left || dst.bottom <= dst.top) return;
+    for (int y = dst.top; y < dst.bottom; ++y)
     {
-        for (int y = dst.top; y < dst.bottom; ++y)
+        int sy = (int)((y - cy) / scale + cy - sheetScreen.top);
+        sy = ClampI(sy, 0, sheet.h - 1);
+        DWORD* out = cv.px + (size_t)(y - cv.oy) * cv.w + (dst.left - cv.ox);
+        for (int x = dst.left; x < dst.right; ++x, ++out)
         {
-            DWORD* src = sheet.px + (size_t)(y - sheetScreen.top) * sheet.w + (dst.left - sheetScreen.left);
-            DWORD* out = cv.px + (size_t)(y - cv.oy) * cv.w + (dst.left - cv.ox);
-            for (int x = dst.left; x < dst.right; ++x, ++src, ++out)
-            {
-                unsigned rb = (((*src & 0x00FF00FFu) * (unsigned)alpha) +
-                               ((*out & 0x00FF00FFu) * invAlpha)) >> 8;
-                unsigned gg = (((*src & 0x0000FF00u) * (unsigned)alpha) +
-                               ((*out & 0x0000FF00u) * invAlpha)) >> 8;
-                *out = (rb & 0x00FF00FFu) | (gg & 0x0000FF00u);
-            }
+            int sx = (int)((x - cx) / scale + cx - sheetScreen.left);
+            sx = ClampI(sx, 0, sheet.w - 1);
+            DWORD src = sheet.px[(size_t)sy * sheet.w + sx];
+            unsigned rb = (((src & 0x00FF00FFu) * (unsigned)alpha) +
+                           ((*out & 0x00FF00FFu) * invAlpha)) >> 8;
+            unsigned gg = (((src & 0x0000FF00u) * (unsigned)alpha) +
+                           ((*out & 0x0000FF00u) * invAlpha)) >> 8;
+            *out = (rb & 0x00FF00FFu) | (gg & 0x0000FF00u);
         }
     }
 }
