@@ -2142,6 +2142,7 @@ static int  g_drag = 0, g_dragY0 = 0;
 static float g_dragPos0 = 0, g_dragScale[2] = { 1, 1 };
 static int  g_overlay = OV_NONE;
 static float g_overlayProgress = 1.0f;
+static bool g_modalShade = false;
 static unsigned g_confirmUid = 0, g_menuUid = 0;
 static std::wstring g_toast;
 static bool g_toastError = false;
@@ -3517,18 +3518,22 @@ static void PaintScene(Canvas& cv)
         RECT all; GetClientRect(g_hMain, &all);
         Shade(cv, all, g_set.theme == 0 ? C_WHITE : C_BLACK, g_themeFade / 5);
     }
+    if (g_modalShade)
+    {
+        RECT all;
+        GetClientRect(g_hMain, &all);
+        Shade(cv, all, C_BLACK, 118);
+    }
     if (g_overlay == OV_SETTINGS)
     {
-        // Settings is a separate, fully opaque surface.
+        // Keep the actual launcher visible behind Settings and dim it gently.
         RECT all;
         GetClientRect(g_hMain, &all);
         float overlayInv = 1.0f - g_overlayProgress;
         float overlayEase = 1.0f - overlayInv * overlayInv * overlayInv;
-        int backdropOpacity = (int)(255.0f * overlayEase);
-        FillRoundRect(cv, all, 0.0f, T.base, backdropOpacity,
-                      Mix(T.base, T.side, g_set.theme == 0 ? 0.42 : 0.18), 2);
-        // Render the complete settings sheet, then composite it over the backdrop
-        // using the same progress value so its shadow, controls and text all fade in.
+        Shade(cv, all, C_BLACK, (int)(118.0f * overlayEase));
+        // Preserve the dimmed launcher as the underlay; only the settings
+        // surface is composited over it as the entrance animation progresses.
         std::vector<DWORD> underlay(cv.px, cv.px + (size_t)cv.w * cv.h);
         g_hots.clear();
         g_tipText.clear();
@@ -4141,6 +4146,10 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
                  SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
     SetLayeredWindowAttributes(dlg, 0, 0, LWA_ALPHA);
 
+    // Dim the launcher itself, without hiding or replacing its contents.
+    g_modalShade = true;
+    Repaint();
+    UpdateWindow(owner);
     EnableWindow(owner, FALSE);
     ShowWindow(dlg, SW_SHOWNOACTIVATE);
     for (int frame = 0; frame <= frames; ++frame)
@@ -4180,6 +4189,8 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
     // Avoid the old vertical slide, which exposed a black strip while closing.
     EnableWindow(owner, TRUE);
     DestroyWindow(dlg);
+    g_modalShade = false;
+    Repaint();
     SetForegroundWindow(owner);
     PurgeCovers(st.preview.uid);
     return st.ok;
