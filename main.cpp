@@ -940,6 +940,36 @@ static void StrokeRoundRect(Canvas& cv, const RECT& r, float rad, float width, C
     }
 }
 
+
+static void GlassSurface(Canvas& cv, const RECT& r, float radius,
+                         COLORREF top, COLORREF bottom)
+{
+    // The surface stays legible and substantial; the glass character comes
+    // from layered light, a restrained tint gradient and fine edge reflections.
+    FillRoundRect(cv, r, radius, top, 255, bottom, 2);
+    FadeRoundRect(cv, r, radius, C_WHITE, 22, 0);
+
+    RECT inner = r;
+    InflateRect(&inner, -1, -1);
+    if (inner.right > inner.left && inner.bottom > inner.top)
+        StrokeRoundRect(cv, inner, std::max(0.0f, radius - 1.0f), 1.0f,
+                        C_WHITE, 34);
+
+    int inset = (int)std::ceil(radius * 0.8f);
+    if (r.right - r.left > inset * 2 + 2) {
+        HLine(cv, r.left + inset, r.right - inset, r.top + 1,
+              Mix(top, C_WHITE, 0.34));
+        HLine(cv, r.left + inset, r.right - inset, r.bottom - 2,
+              Mix(bottom, C_BLACK, 0.22));
+    }
+
+    RECT glint = r;
+    InflateRect(&glint, -2, -2);
+    if (glint.right > glint.left && glint.bottom > glint.top)
+        StrokeRoundRect(cv, glint, std::max(0.0f, radius - 2.0f), 1.0f,
+                        A, 9);
+}
+
 static void DropShadow(Canvas& cv, const RECT& r, float rad, float blur, int offsetY, int opacity)
 {
     RECT s = r;
@@ -2699,7 +2729,9 @@ static void PaintTip(Canvas& cv)
 static void PaintSidebar(Canvas& cv)
 {
     if (g_rail) { PaintRail(cv); return; }
-    FillSolid(cv, g_rcSide, T.side);
+    GlassSurface(cv, g_rcSide, 0.0f,
+                 Mix(T.side, C_WHITE, g_set.theme == 0 ? 0.055 : 0.025),
+                 Mix(T.side, C_BLACK, g_set.theme == 0 ? 0.025 : 0.008));
     int x0 = g_rcSide.left + S(14), x1 = g_rcSide.right - S(14);
     int y = g_rcSide.top + S(10);
 
@@ -2860,8 +2892,9 @@ static void PaintCard(Canvas& cv, const GridGeom& G, const RECT& cover, const Ga
 
 static void PaintGrid(Canvas& cv)
 {
-    FillRoundRect(cv, g_rcGrid, 0.0f, T.base, 255,
-                  Mix(T.base, C_WHITE, g_set.theme == 0 ? 0.035 : 0.045), 2);
+    GlassSurface(cv, g_rcGrid, 0.0f,
+                 Mix(T.base, C_WHITE, g_set.theme == 0 ? 0.045 : 0.025),
+                 Mix(T.base, C_BLACK, g_set.theme == 0 ? 0.035 : 0.012));
     GridGeom G = ComputeGrid();
     g_gridCols = G.cols;
 
@@ -3233,8 +3266,11 @@ static int PaintOverviewPanel(Canvas& cv, int top, const RECT& clip)
 static void PaintPanel(Canvas& cv)
 {
     if (g_rcPanel.right <= g_rcPanel.left) { g_panelScroll.content = g_panelScroll.view = 0; return; }
-    FillSolid(cv, g_rcPanel, T.side);
-    VLine(cv, g_rcPanel.left, g_rcPanel.top, g_rcPanel.bottom, Mix(T.line, T.side, 0.4));
+    GlassSurface(cv, g_rcPanel, 0.0f,
+                 Mix(T.side, C_WHITE, g_set.theme == 0 ? 0.045 : 0.02),
+                 Mix(T.side, C_BLACK, g_set.theme == 0 ? 0.03 : 0.01));
+    VLine(cv, g_rcPanel.left, g_rcPanel.top, g_rcPanel.bottom,
+          Mix(T.line, T.side, 0.28));
     RECT clip = { g_rcPanel.left + 1, g_rcPanel.top, g_rcPanel.right, g_rcPanel.bottom };
     cv.PushClip(clip);
     int top = g_rcPanel.top + S(24) - (int)g_panelScroll.pos;
@@ -3545,14 +3581,25 @@ static void PaintScene(Canvas& cv)
         RECT all; GetClientRect(g_hMain, &all);
         Shade(cv, all, g_set.theme == 0 ? C_WHITE : C_BLACK, g_themeFade / 5);
     }
-    if (g_overlay != OV_NONE)
+    if (g_overlay == OV_SETTINGS)
+    {
+        // Settings is a separate, fully opaque surface. Do not let the
+        // launcher's acrylic backdrop or the old translucent modal scrim
+        // show through this page.
+        RECT all;
+        GetClientRect(g_hMain, &all);
+        FillRoundRect(cv, all, 0.0f, T.base, 255,
+                      Mix(T.base, T.side, g_set.theme == 0 ? 0.42 : 0.18), 2);
+        AddHot(all, H_OV_BG, 0, false);
+        PaintSettings(cv);
+    }
+    else if (g_overlay != OV_NONE)
     {
         RECT all;
         GetClientRect(g_hMain, &all);
         Shade(cv, all, C_BLACK, 150);
         AddHot(all, H_OV_BG, 0, false);
-        if (g_overlay == OV_SETTINGS) PaintSettings(cv);
-        else PaintConfirm(cv);
+        PaintConfirm(cv);
     }
 }
 
