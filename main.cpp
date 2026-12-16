@@ -4115,7 +4115,11 @@ static void PositionEditOverlay()
         int editW = (f.box.right - f.box.left) - S(24);
         int editH = f.edit == st->hNotes ? (f.box.bottom - f.box.top) - S(20)
                                          : (f.box.bottom - f.box.top) - S(10);
-        MoveWindow(f.edit, editX, editY, editW, editH, FALSE);
+        // These controls are moved without repainting during the overlay animation.
+        // Force each native EDIT to repaint at its new location; otherwise its
+        // initial background can remain stale until the user focuses or types.
+        MoveWindow(f.edit, editX, editY, editW, editH, TRUE);
+        InvalidateRect(f.edit, NULL, TRUE);
     }
 }
 
@@ -4269,6 +4273,10 @@ static void StartEditOverlay(const Game& source, bool isNew)
     SetTimer(g_hMain, TIMER_ANIM, 10, NULL);
     ShowWindow(g_hSearch, SW_HIDE);
     Repaint();
+    // Paint the parent overlay and every child EDIT immediately. This avoids
+    // leaving the controls' pre-layout/creation pixels visible on first show.
+    RedrawWindow(g_hMain, NULL, NULL,
+                 RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW | RDW_ALLCHILDREN);
     SetFocus(isNew && st->working.exe.empty() ? st->hExe : st->hName);
 }
 
