@@ -4144,9 +4144,10 @@ static void PaintEditOverlay(Canvas& cv)
     }
     PaintEditDlg(g_hMain, st, sheet);
     RECT dst = {
-        std::max(sheetScreen.left, cv.ox), std::max(sheetScreen.top, cv.oy),
-        std::min(sheetScreen.right, cv.ox + cv.w),
-        std::min(sheetScreen.bottom, cv.oy + cv.h)
+        std::max<LONG>(sheetScreen.left, (LONG)cv.ox),
+        std::max<LONG>(sheetScreen.top, (LONG)cv.oy),
+        std::min<LONG>(sheetScreen.right, (LONG)cv.ox + (LONG)cv.w),
+        std::min<LONG>(sheetScreen.bottom, (LONG)cv.oy + (LONG)cv.h)
     };
     if (dst.right <= dst.left || dst.bottom <= dst.top) return;
     float t = g_overlayProgress;
