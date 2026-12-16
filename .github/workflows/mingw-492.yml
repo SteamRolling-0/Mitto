@@ -137,7 +137,11 @@ jobs:
           tag_name: v1.0.0
           name: Mitto 1.0.0
           target_commitish: ${{ github.sha }}
-          generate_release_notes: true
+          generate_release_notes: false
+          body: |
+            A lightweight Windows game launcher for organizing and launching your PC game library.
+
+            Download `Mitto.exe` below to get started.
           draft: false
           prerelease: false
           files: Mitto.exe
