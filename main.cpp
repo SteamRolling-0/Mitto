@@ -3267,25 +3267,36 @@ static void PaintToast(Canvas& cv)
 {
     if (g_toast.empty()) return;
     int tw = TextWidth(cv.dc, g_fBodySemi, g_toast);
-    int w = std::min(tw + S(68), (int)(g_rcGrid.right - g_rcGrid.left) - S(40)), h = S(46);
+    int available = (int)(g_rcGrid.right - g_rcGrid.left) - S(40);
+    int w = std::min(tw + S(g_toastError ? 82 : 68), available);
+    int h = S(g_toastError ? 52 : 46);
     int cx = (g_rcGrid.left + g_rcGrid.right) / 2;
     RECT r = { cx - w / 2, g_rcGrid.bottom - S(28) - h, cx + w / 2, g_rcGrid.bottom - S(28) };
-    DropShadow(cv, r, h * 0.5f, Sf(20), S(8), 160);
-    FillRoundRect(cv, r, h * 0.5f, Mix(T.raised, C_WHITE, 0.04));
-    StrokeRoundRect(cv, r, h * 0.5f, 1.0f, Mix(T.line, C_WHITE, 0.08));
-    float icx = r.left + Sf(26), icy = (r.top + r.bottom) * 0.5f;
+    float radius = h * 0.5f;
+    DropShadow(cv, r, radius, Sf(20), S(8), 160);
+    COLORREF surface = g_toastError ? Mix(T.raised, C_RED, 0.075) : Mix(T.raised, C_WHITE, 0.04);
+    COLORREF outline = g_toastError ? Mix(T.line, C_RED, 0.30) : Mix(T.line, C_WHITE, 0.08);
+    FillRoundRect(cv, r, radius, surface);
+    StrokeRoundRect(cv, r, radius, 1.0f, outline);
+
+    float icy = (r.top + r.bottom) * 0.5f;
     if (g_toastError)
     {
-        FillCircle(cv, icx, icy, Sf(10), C_RED);
-        Line(cv, icx, icy - Sf(4.5f), icx, icy + Sf(1), Sf(2), C_WHITE);
-        FillCircle(cv, icx, icy + Sf(4.5f), Sf(1.2f), C_WHITE);
+        // A restrained error mark: tinted disc, fine outline and crisp glyph.
+        float icx = r.left + Sf(25);
+        FillCircle(cv, icx, icy, Sf(12), Mix(surface, C_RED, 0.18));
+        Ring(cv, icx, icy, Sf(8.5f), Sf(1.35f), C_RED);
+        Line(cv, icx, icy - Sf(4.0f), icx, icy + Sf(1.0f), Sf(1.6f), C_RED);
+        FillCircle(cv, icx, icy + Sf(4.2f), Sf(1.0f), C_RED);
     }
     else
     {
+        float icx = r.left + Sf(26);
         FillCircle(cv, icx, icy, Sf(10), A);
         GlyphCheck(cv, icx, icy, Sf(10), A_INK);
     }
-    RECT tr = { r.left + S(46), r.top, r.right - S(18), r.bottom };
+    int textLeft = r.left + S(g_toastError ? 48 : 46);
+    RECT tr = { textLeft, r.top, r.right - S(18), r.bottom };
     Text(cv, g_toast, tr, g_fBodySemi, T.text, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 }
 
