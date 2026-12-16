@@ -16,6 +16,7 @@ jobs:
   build:
     name: TDM-GCC 4.9.2 (64-bit)
     runs-on: windows-2022
+    timeout-minutes: 10
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -24,8 +25,8 @@ jobs:
         shell: pwsh
         run: |
           $installer = Join-Path $env:RUNNER_TEMP 'tdm64-gcc-4.9.2.exe'
-          $url = 'https://downloads.sourceforge.net/project/tdm-gcc/TDM-GCC%20Installer/Previous/1.1309.0/tdm64-gcc-4.9.2.exe'
-          curl.exe --fail --location --retry 3 --output $installer $url`n          if ($LASTEXITCODE -ne 0) { throw 'Failed to download the TDM-GCC installer.' }
+          $url = 'https://netix.dl.sourceforge.net/project/tdm-gcc/TDM-GCC%20Installer/Previous/1.1309.0/tdm64-gcc-4.9.2.exe'
+          curl.exe --fail --location --retry 2 --connect-timeout 20 --max-time 180 --output $installer $url`n          if ($LASTEXITCODE -ne 0) { throw 'Failed to download the TDM-GCC installer.' }
           $expected = '1726812a66c7198596be65c0c263f9e40cebd33635c98ba3e553f427bfb29bba'
           $actual = (Get-FileHash -Path $installer -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actual -ne $expected) {
