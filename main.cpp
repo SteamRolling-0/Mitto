@@ -3543,7 +3543,10 @@ static void PaintScene(Canvas& cv)
         GetClientRect(g_hMain, &all);
         float overlayInv = 1.0f - g_overlayProgress;
         float overlayEase = 1.0f - overlayInv * overlayInv * overlayInv;
-        Shade(cv, all, C_BLACK, (int)(118.0f * overlayEase));
+        // Dim the launcher immediately, just like Add Game. Only the sheet
+        // itself needs animation; fading the whole backdrop forces full-window
+        // repainting on every animation tick.
+        Shade(cv, all, C_BLACK, 118);
         g_hots.clear();
         g_tipText.clear();
         AddHot(all, H_OV_BG, 0, false);
@@ -3807,8 +3810,18 @@ static void PaintEditDlg(HWND h, EditDlgState* st, Canvas& cv)
     HLine(cv, st->footer.left, st->footer.right, st->footer.top, T.line);
     if (!st->error.empty())
     {
-        RECT er = { pad, st->footer.top, st->width - S(300), st->footer.bottom };
-        Text(cv, st->error, er, g_fSmallSemi, st->missingConfirmed ? C_GOLD : C_RED, DT_LEFT | DT_VCENTER | DT_WORDBREAK);
+        // Reserve the footer's left-hand area for the validation message;
+        // centre it there so it never runs underneath Cancel or Save.
+        int right = st->width - S(300);
+        for (size_t i = 0; i < st->buttons.size(); ++i)
+        {
+            const DlgBtn& b = st->buttons[i];
+            if ((b.id == DB_CANCEL || b.id == DB_SAVE) && b.r.top >= st->footer.top)
+                right = std::min(right, (int)b.r.left - S(16));
+        }
+        RECT er = { pad, st->footer.top + S(4), std::max(pad + S(40), right), st->footer.bottom - S(4) };
+        Text(cv, st->error, er, g_fSmallSemi, st->missingConfirmed ? C_GOLD : C_RED,
+             DT_CENTER | DT_VCENTER | DT_WORDBREAK | DT_END_ELLIPSIS);
     }
 
     bool hasCustom = !st->pendingCover.empty() || (kind == COVER_CUSTOM);
@@ -5278,7 +5291,21 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 if (std::fabs(d) < 0.008f) g_togglePosition[i] = target ? 1.0f : 0.0f;
                 else { g_togglePosition[i] += d * 0.34f; active = true; }
             }
-            Repaint();
+            if (g_overlay == OV_SETTINGS && g_overlayProgress < 1.0f)
+            {
+                RECT client;
+                GetClientRect(h, &client);
+                RECT panel = SheetRect(std::min(S(700), (int)(client.right - client.left) - S(24)),
+                                       g_shortH ? S(680) : S(940));
+                RECT dirty = {
+                    std::max(client.left, panel.left - S(56)),
+                    std::max(client.top, panel.top - S(56)),
+                    std::min(client.right, panel.right + S(56)),
+                    std::min(client.bottom, panel.bottom + S(56))
+                };
+                InvalidateRect(h, &dirty, FALSE);
+            }
+            else Repaint();
             if (!active) KillTimer(h, TIMER_ANIM);
         }
         return 0;
