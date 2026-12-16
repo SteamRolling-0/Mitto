@@ -3715,7 +3715,10 @@ struct EditDlgState
 
 static HWND MakeEdit(HWND parent, int id, DWORD style)
 {
-    HWND e = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | style,
+    // Keep the EDIT hidden until the overlay has assigned its final
+    // position. Showing it at the temporary 10x10 creation rectangle causes
+    // Windows to retain an initial stale paint when the control is moved.
+    HWND e = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_TABSTOP | style,
                              0, 0, 10, 10, parent, (HMENU)(INT_PTR)id, g_hInst, NULL);
     SendMessageW(e, WM_SETFONT, (WPARAM)g_fBody, TRUE);
     SendMessageW(e, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(1, 1));
@@ -4118,8 +4121,7 @@ static void PositionEditOverlay()
         // These controls are moved without repainting during the overlay animation.
         // Force each native EDIT to repaint at its new location; otherwise its
         // initial background can remain stale until the user focuses or types.
-        MoveWindow(f.edit, editX, editY, editW, editH, TRUE);
-        InvalidateRect(f.edit, NULL, TRUE);
+        MoveWindow(f.edit, editX, editY, editW, editH, FALSE);
     }
 }
 
@@ -4269,6 +4271,13 @@ static void StartEditOverlay(const Game& source, bool isNew)
     g_overlay = OV_EDIT;
     g_overlayProgress = 0.0f;
     PositionEditOverlay();
+    // Only reveal the native controls after they have been moved from their
+    // temporary creation rectangle to their real overlay coordinates.
+    for (size_t i = 0; i < st->fields.size(); ++i)
+    {
+        ShowWindow(st->fields[i].edit, SW_SHOW);
+        UpdateWindow(st->fields[i].edit);
+    }
     g_overlayStartTick = GetTickCount();
     SetTimer(g_hMain, TIMER_ANIM, 10, NULL);
     ShowWindow(g_hSearch, SW_HIDE);
