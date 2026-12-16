@@ -1411,6 +1411,17 @@ static bool FontExists(const wchar_t* face)
     return found;
 }
 
+// Create a point-sized font using the current window DPI.
+static HFONT MakeFontFace(double pt, int weight, const wchar_t* face)
+{
+    int dpi = (g_dpi > 0) ? g_dpi : 96;
+    int height = -(int)(pt * dpi / 72.0 + 0.5);
+    if (height == 0) height = -1;
+    return CreateFontW(height, 0, 0, 0, weight, FALSE, FALSE, FALSE,
+                       DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                       CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, face);
+}
+
 static HFONT MakeFont(double pt, int weight, bool display = false)
 {
     if (g_variableFont)
