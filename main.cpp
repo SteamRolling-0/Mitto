@@ -137,14 +137,14 @@ struct Palette
 };
 
 static const Palette kThemes[] = {
-    { L"Graphite", RGB(0x11,0x14,0x1A), RGB(0x17,0x1A,0x21), RGB(0x1E,0x23,0x2C), RGB(0x28,0x2E,0x39),
-                   RGB(0x32,0x39,0x46), RGB(0xF0,0xF2,0xF5), RGB(0xA2,0xAAB7), RGB(0x70,0x79,0x89) },
-    { L"Midnight", RGB(0x00,0x00,0x00), RGB(0x07,0x08,0x0A), RGB(0x12,0x13,0x17), RGB(0x1C,0x1E,0x23),
-                   RGB(0x22,0x24,0x2A), RGB(0xEE,0xEF,0xF2), RGB(0x98,0x9D,0xA8), RGB(0x66,0x6B,0x75) },
-    { L"Ocean",    RGB(0x09,0x10,0x1A), RGB(0x0E,0x17,0x24), RGB(0x15,0x21,0x32), RGB(0x1E,0x2D,0x43),
-                   RGB(0x24,0x35,0x4D), RGB(0xE8,0xEE,0xF6), RGB(0x93,0xA3,0xB8), RGB(0x64,0x75,0x8B) },
-    { L"Plum",     RGB(0x0F,0x0B,0x15), RGB(0x16,0x11,0x1E), RGB(0x20,0x19,0x2B), RGB(0x2B,0x22,0x3A),
-                   RGB(0x33,0x29,0x45), RGB(0xEF,0xEA,0xF5), RGB(0xA5,0x9B,0xB5), RGB(0x74,0x6A,0x85) },
+    { L"Graphite", RGB(0x17,0x1B,0x23), RGB(0x1D,0x22,0x2B), RGB(0x25,0x2C,0x37), RGB(0x30,0x38,0x46),
+                   RGB(0x3B,0x45,0x55), RGB(0xF2,0xF4,0xF7), RGB(0xB0,0xB9,0xC6), RGB(0x7F,0x8A,0x9B) },
+    { L"Midnight", RGB(0x09,0x0B,0x10), RGB(0x10,0x12,0x18), RGB(0x1B,0x1E,0x27), RGB(0x27,0x2B,0x36),
+                   RGB(0x34,0x39,0x46), RGB(0xF1,0xF2,0xF5), RGB(0xA8,0xAE,0xBA), RGB(0x78,0x80,0x8F) },
+    { L"Ocean",    RGB(0x10,0x19,0x27), RGB(0x15,0x20,0x30), RGB(0x1D,0x2B,0x3E), RGB(0x29,0x3A,0x50),
+                   RGB(0x35,0x48,0x60), RGB(0xEC,0xF1,0xF8), RGB(0xA3,0xB2,0xC5), RGB(0x75,0x88,0xA0) },
+    { L"Plum",     RGB(0x16,0x11,0x1E), RGB(0x1D,0x17,0x28), RGB(0x29,0x21,0x36), RGB(0x36,0x2C,0x46),
+                   RGB(0x43,0x38,0x55), RGB(0xF2,0xED,0xF7), RGB(0xB2,0xA8,0xC1), RGB(0x82,0x77,0x95) },
 };
 static const int THEME_COUNT = sizeof(kThemes) / sizeof(kThemes[0]);
 
@@ -829,6 +829,14 @@ static void FillRoundRect(Canvas& cv, const RECT& r, float rad, COLORREF c1, int
             BlendDw(row, c, Strength(0.5f - d, opacity));
         }
     }
+}
+
+// Premium accent surface: a soft highlight at the top fading into a richer shade below.
+static void AccentFill(Canvas& cv, const RECT& r, float rad, bool hover = false, bool pressed = false)
+{
+    COLORREF top = Mix(A, C_WHITE, hover ? 0.38 : 0.30);
+    COLORREF bottom = Mix(A, C_BLACK, pressed ? 0.22 : 0.10);
+    FillRoundRect(cv, r, rad, top, 255, bottom, 2);
 }
 
 // Vertical opacity ramp inside a rounded rectangle (cover overlays).
@@ -2332,7 +2340,7 @@ static void Button(Canvas& cv, const RECT& r, const std::wstring& label, int sty
     switch (style)
     {
     case BS_ACCENT:
-        fill = !enabled ? T.raised : prs ? Mix(A, C_BLACK, 0.2) : hov ? Mix(A, C_WHITE, 0.12) : A;
+        fill = !enabled ? T.raised : A;
         text = enabled ? A_INK : T.faint;
         break;
     case BS_SOFT:
@@ -2348,7 +2356,8 @@ static void Button(Canvas& cv, const RECT& r, const std::wstring& label, int sty
         text = C_WHITE;
         break;
     }
-    if (fill != 0xFFFFFFFF) FillRoundRect(cv, r, rad, fill);
+    if (style == BS_ACCENT && enabled) AccentFill(cv, r, rad, hov, prs);
+    else if (fill != 0xFFFFFFFF) FillRoundRect(cv, r, rad, fill);
     Text(cv, label, r, font, text, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     if (hotId != H_NONE && enabled)
     {
@@ -2360,7 +2369,8 @@ static void Button(Canvas& cv, const RECT& r, const std::wstring& label, int sty
 static void Toggle(Canvas& cv, const RECT& r, bool on, bool hover)
 {
     float rad = (r.bottom - r.top) * 0.5f;
-    FillRoundRect(cv, r, rad, on ? (hover ? Mix(A, C_WHITE, 0.1) : A) : (hover ? Mix(T.raised, C_WHITE, 0.08) : T.raised));
+    if (on) AccentFill(cv, r, rad, hover, false);
+    else FillRoundRect(cv, r, rad, hover ? Mix(T.raised, C_WHITE, 0.08) : T.raised);
     float d = (r.bottom - r.top) - Sf(6);
     float cx = on ? r.right - Sf(3) - d / 2 : r.left + Sf(3) + d / 2;
     FillCircle(cv, cx, (r.top + r.bottom) * 0.5f, d / 2, on ? A_INK : T.muted);
@@ -2514,7 +2524,7 @@ static void PaintRail(Canvas& cv)
 
     RECT add = { cx - S(22), y, cx + S(22), y + S(44) };
     bool hov = Hovered(H_ADD), prs = Pressed(H_ADD);
-    FillRoundRect(cv, add, Sf(12), prs ? Mix(A, C_BLACK, 0.2) : hov ? Mix(A, C_WHITE, 0.12) : A);
+    AccentFill(cv, add, Sf(12), hov, prs);
     GlyphPlus(cv, (float)cx, (add.top + add.bottom) * 0.5f, Sf(14), A_INK);
     RECT vis = Tipped(add);
     AddHot(add, H_ADD, 0, true, &vis);
@@ -2596,7 +2606,7 @@ static void PaintSidebar(Canvas& cv)
 
     RECT add = { x0, y, x1, y + S(40) };
     bool hov = Hovered(H_ADD), prs = Pressed(H_ADD);
-    FillRoundRect(cv, add, Sf(10), prs ? Mix(A, C_BLACK, 0.2) : hov ? Mix(A, C_WHITE, 0.12) : A);
+    AccentFill(cv, add, Sf(10), hov, prs);
     int tw = TextWidth(cv.dc, g_fButton, L"Add game");
     float gx = (add.left + add.right - tw) * 0.5f - Sf(12);
     GlyphPlus(cv, gx, (add.top + add.bottom) * 0.5f, Sf(11), A_INK);
@@ -3274,7 +3284,7 @@ static void PaintSettings(Canvas& cv)
             RECT b = { seg.left + S(4) + i * segW, seg.top + S(4), seg.left + S(4) + (i + 1) * segW, seg.bottom - S(4) };
             int hotId = part == 0 ? H_SET_SIZE : H_SET_PANEL;
             bool sel = (part == 0 ? g_set.coverSize : g_set.panelMode) == i, h = Hovered(hotId, i);
-            if (sel) FillRoundRect(cv, b, Sf(8), A);
+            if (sel) AccentFill(cv, b, Sf(8));
             else if (h) FillRoundRect(cv, b, Sf(8), Mix(T.raised, C_WHITE, 0.06));
             Text(cv, part == 0 ? kCoverSizeNames[i] : kPanelModeNames[i], b, g_fSmallSemi,
                  sel ? A_INK : (h ? T.text : T.muted), DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
