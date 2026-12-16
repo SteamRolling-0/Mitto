@@ -4139,7 +4139,9 @@ static LRESULT CALLBACK EditDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             {
                 pos->x = st->animX;
                 pos->y = st->animY;
-                pos->flags &= ~SWP_NOMOVE;
+                pos->cx = st->width;
+                pos->cy = st->height;
+                pos->flags &= ~(SWP_NOMOVE | SWP_NOSIZE);
             }
             return 0;
         }
@@ -4248,7 +4250,6 @@ static LRESULT CALLBACK EditDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             {
                 // Lock the exact final location before enabling the position
                 // guard, so even synthetic system-move messages cannot shift it.
-                st->animX = st->animX;
                 st->animY = st->animStartY - S(8);
                 SetWindowPos(h, NULL, st->animX, st->animY, st->width, st->height,
                              SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
