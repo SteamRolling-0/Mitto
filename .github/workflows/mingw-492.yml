@@ -3,6 +3,7 @@ name: MinGW 4.9.2 build
 on:
   push:
     branches:
+      - main
       - mitto-development
   pull_request:
     branches:
