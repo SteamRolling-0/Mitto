@@ -3295,15 +3295,15 @@ static RECT SheetRect(int w, int h)
     float p = g_overlayProgress;
     if (p < 0.0f) p = 0.0f;
     if (p > 1.0f) p = 1.0f;
-    // Ease out smoothly: a small, restrained scale-up with no sliding panel effect.
+    // Match the Add/Edit dialog: a centred, gentle 6% pop with no directional movement.
     float inv = 1.0f - p;
     float ease = 1.0f - inv * inv * inv;
-    float scale = 0.90f + 0.10f * ease;
+    float scale = 0.94f + 0.06f * ease;
     w = (int)(w * scale);
     h = (int)(h * scale);
     h = std::min(h, (int)(c.bottom - c.top) - S(40));
     int cx = (c.left + c.right) / 2;
-    int cy = (c.top + c.bottom) / 2 + (int)((1.0f - ease) * S(18));
+    int cy = (c.top + c.bottom) / 2;
     RECT r = { cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2 };
     return r;
 }
@@ -4133,28 +4133,35 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
     if (y + h > work.bottom) y = work.bottom - h;
     if (x < work.left) x = work.left;
     if (y < work.top) y = work.top;
-    // A more noticeable but restrained 10% scale-up, with a real opacity fade.
-    const int frames = 24;
-    int startW = (int)(w * 0.90f), startH = (int)(h * 0.90f);
-    SetWindowPos(dlg, NULL, x + (w - startW) / 2, y + (h - startH) / 2,
-                 startW, startH, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+    // Keep the dialog and its child controls at their final size throughout.
+    // The expanding rounded region supplies the pop effect without relaying out
+    // the cover image or controls; layered alpha fades the complete window in.
+    const int frames = 30;
+    SetWindowPos(dlg, NULL, x, y, w, h,
+                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
     SetLayeredWindowAttributes(dlg, 0, 0, LWA_ALPHA);
+    HRGN reveal = CreateRoundRectRgn(w / 2, h / 2, w / 2 + 1, h / 2 + 1,
+                                     S(24), S(24));
+    if (reveal) SetWindowRgn(dlg, reveal, TRUE);
 
     EnableWindow(owner, FALSE);
+    ShowWindow(dlg, SW_SHOWNOACTIVATE);
     for (int frame = 0; frame <= frames; ++frame)
     {
         float t = (float)frame / (float)frames;
         float inv = 1.0f - t;
         float ease = 1.0f - inv * inv * inv;
-        int cw = startW + (int)((w - startW) * ease);
-        int ch = startH + (int)((h - startH) * ease);
-        int cx = x + (w - cw) / 2, cy = y + (h - ch) / 2;
+        float scale = 0.94f + 0.06f * ease;
+        int rw = (int)(w * scale), rh = (int)(h * scale);
+        int left = (w - rw) / 2, top = (h - rh) / 2;
+        HRGN frameRegion = CreateRoundRectRgn(left, top, left + rw + 1, top + rh + 1,
+                                              S(24), S(24));
+        if (frameRegion) SetWindowRgn(dlg, frameRegion, TRUE);
         SetLayeredWindowAttributes(dlg, 0, (BYTE)(255.0f * ease), LWA_ALPHA);
-        SetWindowPos(dlg, NULL, cx, cy, cw, ch,
-                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         UpdateWindow(dlg);
         Sleep(15);
     }
+    SetWindowRgn(dlg, NULL, TRUE);
     SetLayeredWindowAttributes(dlg, 0, 255, LWA_ALPHA);
     SetWindowLongW(dlg, GWL_EXSTYLE, GetWindowLongW(dlg, GWL_EXSTYLE) & ~WS_EX_LAYERED);
     SetWindowPos(dlg, NULL, x, y, w, h,
