@@ -3280,25 +3280,23 @@ static void PaintToast(Canvas& cv)
     StrokeRoundRect(cv, r, radius, 1.0f, outline);
 
     float icy = (r.top + r.bottom) * 0.5f;
-    if (g_toastError)
-    {
-        // A restrained error mark: tinted disc, fine outline and crisp glyph.
-        float icx = r.left + Sf(25);
-        FillCircle(cv, icx, icy, Sf(12), Mix(surface, C_RED, 0.18));
-        Ring(cv, icx, icy, Sf(8.5f), Sf(1.35f), C_RED);
-        Line(cv, icx, icy - Sf(4.0f), icx, icy + Sf(1.0f), Sf(1.6f), C_RED);
-        FillCircle(cv, icx, icy + Sf(4.2f), Sf(1.0f), C_RED);
-    }
-    else
+    if (!g_toastError)
     {
         float icx = r.left + Sf(26);
         FillCircle(cv, icx, icy, Sf(10), A);
         GlyphCheck(cv, icx, icy, Sf(10), A_INK);
+        RECT tr = { r.left + S(44), r.top + S(2), r.right - S(24), r.bottom - S(2) };
+        Text(cv, g_toast, tr, g_fBodySemi, T.text,
+             DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
-    // Centre the message on the toast itself, leaving equal side margins.
-    RECT tr = { r.left + S(44), r.top + S(2), r.right - S(44), r.bottom - S(2) };
-    Text(cv, g_toast, tr, g_fBodySemi, T.text,
-         DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    else
+    {
+        // Error messages have no leading icon, so their visual centre is the
+        // exact centre of the toast rather than the centre of a shifted text area.
+        RECT tr = { r.left + S(18), r.top + S(2), r.right - S(18), r.bottom - S(2) };
+        Text(cv, g_toast, tr, g_fBodySemi, T.text,
+             DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    }
 }
 
 static RECT SheetRect(int w, int h)
@@ -3550,25 +3548,55 @@ static void PaintScene(Canvas& cv)
         g_tipText.clear();
         AddHot(all, H_OV_BG, 0, false);
 
-        // Render Settings over a copy of the already-dimmed launcher, then
-        // blend the result back. Unchanged pixels stay identical, while the
-        // sheet, its text, controls and shadow all fade in as one surface.
-        RECT paintRect = { cv.ox, cv.oy, cv.ox + cv.w, cv.oy + cv.h };
+        // Only composite the Settings panel and its shadow. Blending the
+        // entire launcher on every 15 ms frame needlessly processed millions
+        // of pixels and made this custom-painted sheet feel less fluid.
+        RECT client;
+        GetClientRect(g_hMain, &client);
+        const bool compact = g_shortH;
+        RECT panel = SheetRect(std::min(S(700), (int)(client.right - client.left) - S(24)),
+                               compact ? S(680) : S(940));
+        RECT paintRect = {
+            std::max(client.left, panel.left - S(56)),
+            std::max(client.top, panel.top - S(56)),
+            std::min(client.right, panel.right + S(56)),
+            std::min(client.bottom, panel.bottom + S(56))
+        };
         Canvas sheet(NULL, paintRect, 0, 0);
         if (cv.px && sheet.px)
         {
-            memcpy(sheet.px, cv.px, (size_t)cv.w * (size_t)cv.h * sizeof(DWORD));
-            PaintSettings(sheet);
-            int alpha = (int)(255.0f * overlayEase + 0.5f);
-            for (int i = 0, count = cv.w * cv.h; i < count; ++i)
+            RECT cvRect = { cv.ox, cv.oy, cv.ox + cv.w, cv.oy + cv.h };
+            RECT blendRect = {
+                std::max(paintRect.left, cvRect.left),
+                std::max(paintRect.top, cvRect.top),
+                std::min(paintRect.right, cvRect.right),
+                std::min(paintRect.bottom, cvRect.bottom)
+            };
+            if (blendRect.right > blendRect.left && blendRect.bottom > blendRect.top)
             {
-                DWORD src = sheet.px[i], dst = cv.px[i];
-                unsigned sr = (src >> 16) & 255, sg = (src >> 8) & 255, sb = src & 255;
-                unsigned dr = (dst >> 16) & 255, dg = (dst >> 8) & 255, db = dst & 255;
-                unsigned rr = (sr * alpha + dr * (255 - alpha) + 127) / 255;
-                unsigned rg = (sg * alpha + dg * (255 - alpha) + 127) / 255;
-                unsigned rb = (sb * alpha + db * (255 - alpha) + 127) / 255;
-                cv.px[i] = (rr << 16) | (rg << 8) | rb;
+                // Seed only the visible overlap from the dimmed launcher.
+                for (int y = blendRect.top; y < blendRect.bottom; ++y)
+                {
+                    DWORD* dst = sheet.px + (size_t)(y - sheet.oy) * sheet.w + (blendRect.left - sheet.ox);
+                    DWORD* src = cv.px + (size_t)(y - cv.oy) * cv.w + (blendRect.left - cv.ox);
+                    memcpy(dst, src, (size_t)(blendRect.right - blendRect.left) * sizeof(DWORD));
+                }
+                PaintSettings(sheet);
+                int alpha = (int)(255.0f * overlayEase + 0.5f);
+                for (int y = blendRect.top; y < blendRect.bottom; ++y)
+                {
+                    DWORD* dst = cv.px + (size_t)(y - cv.oy) * cv.w + (blendRect.left - cv.ox);
+                    DWORD* src = sheet.px + (size_t)(y - sheet.oy) * sheet.w + (blendRect.left - sheet.ox);
+                    for (int x = blendRect.left; x < blendRect.right; ++x, ++src, ++dst)
+                    {
+                        unsigned sr = (*src >> 16) & 255, sg = (*src >> 8) & 255, sb = *src & 255;
+                        unsigned dr = (*dst >> 16) & 255, dg = (*dst >> 8) & 255, db = *dst & 255;
+                        unsigned rr = (sr * alpha + dr * (255 - alpha) + 127) / 255;
+                        unsigned rg = (sg * alpha + dg * (255 - alpha) + 127) / 255;
+                        unsigned rb = (sb * alpha + db * (255 - alpha) + 127) / 255;
+                        *dst = (rr << 16) | (rg << 8) | rb;
+                    }
+                }
             }
         }
     }
