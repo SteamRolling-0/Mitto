@@ -2153,7 +2153,7 @@ static std::vector<RunningGame> g_running;
 static RECT g_accentSlider = { 0, 0, 0, 0 };
 static bool g_accentDrag = false;
 static int g_themeFade = 0;
-static float g_togglePosition[5] = { -1.0f, -1.0f, -1.0f, -1.0f, -1.0f };
+static float g_togglePosition[4] = { -1.0f, -1.0f, -1.0f, -1.0f };
 static bool g_rail = false;        // sidebar collapsed to icons
 static bool g_shortH = false;      // window too short for roomy sheets
 static std::wstring g_tipText;     // tooltip for rail icons (painted last)
@@ -3261,7 +3261,7 @@ static RECT SheetRect(int w, int h)
 {
     RECT c;
     GetClientRect(g_hMain, &c);
-    int cx = (c.left + c.right) / 2, cy = (c.top + c.bottom) / 2 + S(10) + (int)((1.0f - g_overlayProgress) * S(18));
+    int cx = (c.left + c.right) / 2, cy = (c.top + c.bottom) / 2 + S(10) + (int)((1.0f - g_overlayProgress) * S(30));
     h = std::min(h, (int)(c.bottom - c.top) - S(40));
     RECT r = { cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2 };
     return r;
@@ -4088,8 +4088,9 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
     SetWindowPos(dlg, NULL, x, y, w, h, SWP_NOZORDER | SWP_FRAMECHANGED);
 
     EnableWindow(owner, FALSE);
-    ShowWindow(dlg, SW_SHOW);
-    AnimateWindow(dlg, 150, AW_SLIDE | AW_VER_POSITIVE);
+    // AnimateWindow must reveal a hidden window; calling ShowWindow first makes
+    // the animation a no-op on some Windows versions.
+    AnimateWindow(dlg, 190, AW_SLIDE | AW_VER_POSITIVE | AW_ACTIVATE);
     SetFocus(isNew && game.exe.empty() ? st.hExe : st.hName);
 
     MSG m;
@@ -4365,6 +4366,8 @@ static void RemoveGame(unsigned uid)
     {
         g_confirmUid = uid;
         g_overlay = OV_CONFIRM;
+        g_overlayProgress = 0.0f;
+        SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
         ShowWindow(g_hSearch, SW_HIDE);
         SetFocus(g_hMain);
         Repaint();
@@ -4613,12 +4616,18 @@ static void OnClick(int id, int data, POINT pt)
         break;
     case H_SET_SIZE: g_set.coverSize = data; SettingsChanged(true); break;
     case H_SET_TOGGLE:
+        if (data >= 0 && data < 4 && g_togglePosition[data] < 0.0f) {
+            bool wasOn = data == 0 ? g_set.showTitles : data == 1 ? g_set.minimizeOnPlay :
+                         data == 2 ? g_set.confirmRemove : g_set.showSearch;
+            g_togglePosition[data] = wasOn ? 1.0f : 0.0f;
+        }
         if (data == 0) g_set.showTitles = !g_set.showTitles;
         else if (data == 1) g_set.minimizeOnPlay = !g_set.minimizeOnPlay;
         else if (data == 2) g_set.confirmRemove = !g_set.confirmRemove;
         else g_set.showSearch = !g_set.showSearch;
-        g_togglePosition[data + 1] = (data == 0 ? g_set.showTitles :
-            data == 1 ? g_set.minimizeOnPlay : data == 2 ? g_set.confirmRemove : g_set.showSearch) ? 0.0f : 1.0f;
+        // Preserve the knob's current visual position when a switch is clicked,
+        // including rapid repeated clicks while its previous animation is running.
+        // Initialise from the old setting before changing the target if needed.
         SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
         SettingsChanged(false);
         break;
@@ -4626,9 +4635,16 @@ static void OnClick(int id, int data, POINT pt)
     {
         Settings d;
         DefaultSettings(d);
+        // Keep each switch aligned with the live value, then animate toward defaults.
+        for (int i = 0; i < 4; ++i) if (g_togglePosition[i] < 0.0f) {
+            bool wasOn = i == 0 ? g_set.showTitles : i == 1 ? g_set.minimizeOnPlay :
+                         i == 2 ? g_set.confirmRemove : g_set.showSearch;
+            g_togglePosition[i] = wasOn ? 1.0f : 0.0f;
+        }
         d.winX = g_set.winX; d.winY = g_set.winY; d.winW = g_set.winW; d.winH = g_set.winH; d.winMax = g_set.winMax;
         d.filter = g_set.filter;
         g_set = d;
+        SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
         SettingsChanged(true);
         RebuildView();
         break;
@@ -5125,7 +5141,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 g_overlayProgress = std::min(1.0f, g_overlayProgress + 0.16f);
                 active = true;
             }
-            for (int i = 0; i < 5; ++i) if (g_togglePosition[i] >= 0.0f) {
+            for (int i = 0; i < 4; ++i) if (g_togglePosition[i] >= 0.0f) {
                 bool target = i == 0 ? g_set.showTitles :
                     i == 1 ? g_set.minimizeOnPlay : i == 2 ? g_set.confirmRemove : g_set.showSearch;
                 float d = (target ? 1.0f : 0.0f) - g_togglePosition[i];
