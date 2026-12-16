@@ -2449,7 +2449,7 @@ static void PaintRail(Canvas& cv)
         NavIcon(cv, f, (float)cx, (r.top + r.bottom) * 0.5f, ic, bg);
         RECT v = Tipped(r);
         AddHot(r, H_NAV, f, true, &v);
-        if (h) SetTip(r, std::wstring(kFilterNames[f]) + L"  ·  " + ToWStr(count));
+        if (h) SetTip(r, std::wstring(kFilterNames[f]) + L"  |  " + ToWStr(count));
         y += S(50);
     }
 
@@ -2477,7 +2477,7 @@ static void PaintRail(Canvas& cv)
             RECT nv = Tipped(ring);
             AddHot(ring, H_NOWPLAYING, (int)rg.uid, true, &nv);
             if (Hovered(H_NOWPLAYING, (int)rg.uid))
-                SetTip(ring, L"Now playing: " + g->name + L"  ·  " + FormatDuration(Now() - rg.start));
+                SetTip(ring, L"Now playing: " + g->name + L"  |  " + FormatDuration(Now() - rg.start));
         }
     }
 }
@@ -2870,7 +2870,7 @@ static int PaintGamePanel(Canvas& cv, const Game& g, int top, const RECT& clip)
     Text(cv, g.name, nr, g_fH1, T.text, DT_CENTER | DT_WORDBREAK | DT_END_ELLIPSIS);
     y += nh + S(4);
     std::wstring meta = g.developer;
-    if (!g.genre.empty()) meta += (meta.empty() ? L"" : L"  ·  ") + g.genre;
+    if (!g.genre.empty()) meta += (meta.empty() ? L"" : L"  |  ") + g.genre;
     if (meta.empty()) meta = IsUri(g.exe) ? L"Link" : FileNameOf(g.exe);
     RECT mr = { x0, y, x1, y + S(20) };
     Text(cv, meta, mr, g_fSmall, T.muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
@@ -2883,7 +2883,7 @@ static int PaintGamePanel(Canvas& cv, const Game& g, int top, const RECT& clip)
         FillRoundRect(cv, play, Sf(12), Mix(C_GREEN, T.side, 0.78));
         StrokeRoundRect(cv, play, Sf(12), 1.0f, Mix(C_GREEN, T.side, 0.4));
         FillCircle(cv, play.left + Sf(26), (play.top + play.bottom) * 0.5f, Sf(5), C_GREEN);
-        std::wstring t = L"Playing  ·  " + FormatDuration(Now() - RunningSince(g.uid));
+        std::wstring t = L"Playing  |  " + FormatDuration(Now() - RunningSince(g.uid));
         Text(cv, t, play, g_fButton, C_GREEN, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
     else
@@ -3006,7 +3006,7 @@ static int PaintOverviewPanel(Canvas& cv, int top, const RECT& clip)
         RECT nr = { x0 + S(50), y + S(12), x1, y + S(32) };
         Text(cv, g.name, nr, g_fBodySemi, T.text, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         RECT dr = { x0 + S(50), y + S(32), x1, y + S(50) };
-        Text(cv, FormatRelative(g.lastPlayed) + L"  ·  " + FormatDuration(g.playSeconds), dr, g_fSmall, T.muted,
+        Text(cv, FormatRelative(g.lastPlayed) + L"  |  " + FormatDuration(g.playSeconds), dr, g_fSmall, T.muted,
              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         AddHotClipped(row, clip, H_P_RECENT, (int)g.uid);
         y += S(64);
@@ -4018,7 +4018,7 @@ static void OnGameExited(unsigned uid)
         {
             g->playSeconds += secs;
             SaveGames();
-            ShowToast(L"Finished " + g->name + L"  ·  played " + FormatDuration(secs));
+            ShowToast(L"Finished " + g->name + L"  |  played " + FormatDuration(secs));
         }
         break;
     }
