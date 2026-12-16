@@ -2359,8 +2359,18 @@ static void Button(Canvas& cv, const RECT& r, const std::wstring& label, int sty
         text = C_WHITE;
         break;
     }
-    if (style == BS_ACCENT && enabled) AccentFill(cv, r, rad, hov, prs);
-    else if (fill != 0xFFFFFFFF) FillRoundRect(cv, r, rad, fill);
+    if (style == BS_ACCENT && enabled)
+        AccentFill(cv, r, rad, hov, prs);
+    else if (fill != 0xFFFFFFFF)
+    {
+        // Give every filled button a quiet vertical lift, while keeping the
+        // accent action richer and more prominent than secondary controls.
+        double highlight = prs ? 0.015 : (hov ? 0.065 : 0.035);
+        double shade = prs ? 0.14 : (hov ? 0.065 : 0.085);
+        COLORREF top = Mix(fill, C_WHITE, highlight);
+        COLORREF bottom = Mix(fill, C_BLACK, shade);
+        FillRoundRect(cv, r, rad, top, 255, bottom, 2);
+    }
     Text(cv, label, r, font, text, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     if (hotId != H_NONE && enabled)
     {
