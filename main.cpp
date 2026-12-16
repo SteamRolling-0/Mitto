@@ -1328,7 +1328,7 @@ static void DrawLogo(Canvas& cv, int x, int y, int size)
 
     // One continuous, rising ribbon: the open left sweep and high right
     // shoulder give the M a sense of acceleration rather than a static typeface.
-    const float p[28] = {
+    const float p[26] = {
         x+s*0.13f, y+s*0.69f,
         x+s*0.30f, y+s*0.25f,
         x+s*0.38f, y+s*0.25f,
@@ -1343,8 +1343,8 @@ static void DrawLogo(Canvas& cv, int x, int y, int size)
         x+s*0.24f, y+s*0.78f,
         x+s*0.13f, y+s*0.69f
     };
-    float shadow[28];
-    for (int i = 0; i < 28; i += 2)
+    float shadow[26];
+    for (int i = 0; i < 26; i += 2)
     {
         shadow[i] = p[i] + s*0.006f;
         shadow[i+1] = p[i+1] + s*0.055f;
@@ -1352,7 +1352,7 @@ static void DrawLogo(Canvas& cv, int x, int y, int size)
     FillPolygon(cv, shadow, 13, RGB(0x02,0x07,0x12), 150);
     for (int layer = 4; layer >= 1; --layer)
     {
-        float side[28];
+        float side[26];
         for (int i = 0; i < 28; i += 2)
         {
             side[i] = p[i] + s*0.002f*layer;
@@ -1362,7 +1362,7 @@ static void DrawLogo(Canvas& cv, int x, int y, int size)
     }
 
     // Blue-to-cyan face and two restrained light-catching facets.
-    FillPolygon(cv, p, 13, RGB(0x0875,0xD7,0xF4));
+    FillPolygon(cv, p, 13, RGB(0x08,0x75,0xD7));
     const float leftFacet[8] = {
         x+s*0.30f, y+s*0.265f,
         x+s*0.38f, y+s*0.265f,
