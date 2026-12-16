@@ -22,14 +22,14 @@ Built around a clean interface, Mitto keeps your library easy to browse while le
 
 ## Features
 
-- **Unified library** — Keep games from different platforms together in one place.
-- **Custom game artwork** — Use your own cover images or let Mitto find artwork in a game's folder.
-- **Library organization** — Search, filter, and sort games by name, recently played, play time, or date added.
-- **Favorites and activity** — Mark favorites and keep track of launches and play time.
-- **Personal appearance** — Choose between dark and light themes, select an accent colour, and adjust cover sizes.
-- **Quick game management** — Add games manually or drag an executable into the library. Drop an image onto a game to change its cover.
-- **Flexible window** — Use the borderless interface, resize or maximize it, and switch to fullscreen with F11.
-- **Saved preferences** — Your library and settings are stored locally alongside the application.
+- **Unified library** - Keep games from different platforms together in one place.
+- **Custom game artwork** - Use your own cover images or let Mitto find artwork in a game's folder.
+- **Library organization** - Search, filter, and sort games by name, recently played, play time, or date added.
+- **Favorites and activity** - Mark favorites and keep track of launches and play time.
+- **Personal appearance** - Choose between dark and light themes, select an accent colour, and adjust cover sizes.
+- **Quick game management** - Add games manually or drag an executable into the library. Drop an image onto a game to change its cover.
+- **Flexible window** - Use the borderless interface, resize or maximize it, and switch to fullscreen with F11.
+- **Saved preferences** - Your library and settings are stored locally alongside the application.
 
 ## Getting started
 
