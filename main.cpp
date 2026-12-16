@@ -3667,7 +3667,7 @@ struct EditDlgState
     bool  coverCleared;
     std::wstring error;
 
-    EditDlgState() : game(NULL), isNew(false), ok(false), done(false), missingConfirmed(false), compact(false), animating(false),
+    EditDlgState() : game(&working), originalUid(0), x(0), y(0), isNew(false), ok(false), done(false), missingConfirmed(false), compact(false), animating(false),
                      width(0), height(0), hover(0), press(0), animX(0), animY(0), animStartY(0), animStartTick(0),
                      hName(NULL), hExe(NULL), hArgs(NULL), hDir(NULL), hGenre(NULL),
                      hDev(NULL), hNotes(NULL), coverCleared(false)
@@ -4059,9 +4059,12 @@ static void PositionEditOverlay()
     RECT rc;
     GetClientRect(g_hMain, &rc);
     st->x = (rc.right - st->width) / 2;
-    st->y = (rc.bottom - st->height) / 2;
+    int finalY = (rc.bottom - st->height) / 2;
     if (st->x < S(12)) st->x = S(12);
-    if (st->y < S(12)) st->y = S(12);
+    if (finalY < S(12)) finalY = S(12);
+    float inv = 1.0f - g_overlayProgress;
+    float ease = 1.0f - inv * inv * inv;
+    st->y = finalY + (int)(S(8) * (1.0f - ease));
     for (size_t i = 0; i < st->fields.size(); ++i)
     {
         DlgField& f = st->fields[i];
@@ -4190,212 +4193,14 @@ static void StartEditOverlay(const Game& source, bool isNew)
             g_oldDlgEditProc = (WNDPROC)GetWindowLongPtrW(st->fields[i].edit, GWLP_WNDPROC);
         SetWindowLongPtrW(st->fields[i].edit, GWLP_WNDPROC, (LONG_PTR)EditControlSubProc);
     }
-    PositionEditOverlay();
     g_overlay = OV_EDIT;
     g_overlayProgress = 0.0f;
+    PositionEditOverlay();
     g_overlayStartTick = GetTickCount();
     SetTimer(g_hMain, TIMER_ANIM, 10, NULL);
     ShowWindow(g_hSearch, SW_HIDE);
     Repaint();
     SetFocus(isNew && st->working.exe.empty() ? st->hExe : st->hName);
-}
-
-static LRESULT CALLBACK EditDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
-{
-    EditDlgState* st = (EditDlgState*)GetWindowLongPtrW(h, GWLP_USERDATA);
-    switch (msg)
-    {
-    case WM_NCCREATE:
-        SetWindowLongPtrW(h, GWLP_USERDATA, (LONG_PTR)((CREATESTRUCTW*)lp)->lpCreateParams);
-        break;
-    case WM_CREATE:
-        BuildEditDlg(h, (EditDlgState*)((CREATESTRUCTW*)lp)->lpCreateParams);
-        StyleBorderless(h);
-        DragAcceptFiles(h, TRUE);
-        return 0;
-    case WM_NCCALCSIZE:
-        if (wp) return 0;
-        break;
-    case WM_NCACTIVATE:
-        return DefWindowProcW(h, msg, wp, -1);
-    case WM_NCHITTEST:
-        // Never expose a non-client caption or resize hit target.
-        return HTCLIENT;
-    case WM_NCLBUTTONDOWN:
-    case WM_NCLBUTTONDBLCLK:
-    case WM_NCRBUTTONDOWN:
-        return 0;
-    case WM_SYSCOMMAND:
-        // Block system move/size commands even if Windows synthesizes one.
-        if ((wp & 0xFFF0) == SC_MOVE || (wp & 0xFFF0) == SC_SIZE) return 0;
-        break;
-    case WM_MOVING:
-    case WM_SIZING:
-        return TRUE;
-    case WM_ENTERSIZEMOVE:
-        // This popup is a fixed modal surface, never a user-movable window.
-        return 0;
-    case WM_WINDOWPOSCHANGING:
-        if (st && !st->animating)
-        {
-            WINDOWPOS* pos = (WINDOWPOS*)lp;
-            if (pos)
-            {
-                pos->x = st->animX;
-                pos->y = st->animY;
-                pos->cx = st->width;
-                pos->cy = st->height;
-                pos->flags &= ~(SWP_NOMOVE | SWP_NOSIZE);
-            }
-            return 0;
-        }
-        break;
-    case WM_ERASEBKGND:
-        return 1;
-    case WM_PAINT:
-        if (st)
-        {
-            PAINTSTRUCT ps;
-            HDC hdc = BeginPaint(h, &ps);
-            {
-                Canvas cv(hdc, ps.rcPaint, ps.rcPaint.left, ps.rcPaint.top);
-                PaintEditDlg(h, st, cv);
-            }
-            EndPaint(h, &ps);
-            return 0;
-        }
-        break;
-    case WM_CTLCOLOREDIT:
-        SetTextColor((HDC)wp, T.text);
-        SetBkColor((HDC)wp, T.base);
-        return (LRESULT)g_brBase;
-    case WM_MOUSEMOVE:
-        if (st)
-        {
-            POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
-            int hv = DlgButtonAt(st, p);
-            if (hv != st->hover) { st->hover = hv; InvalidateRect(h, NULL, FALSE); }
-            TRACKMOUSEEVENT t = { sizeof(t), TME_LEAVE, h, 0 };
-            TrackMouseEvent(&t);
-        }
-        return 0;
-    case WM_MOUSELEAVE:
-        if (st && st->hover) { st->hover = 0; InvalidateRect(h, NULL, FALSE); }
-        return 0;
-    case WM_SETCURSOR:
-        if (st && LOWORD(lp) == HTCLIENT)
-        {
-            POINT p;
-            GetCursorPos(&p);
-            ScreenToClient(h, &p);
-            if (DlgButtonAt(st, p)) { SetCursor(LoadCursor(NULL, IDC_HAND)); return TRUE; }
-        }
-        break;
-    case WM_LBUTTONDOWN:
-        if (st)
-        {
-            POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
-            st->press = DlgButtonAt(st, p);
-            if (st->press) { SetCapture(h); InvalidateRect(h, NULL, FALSE); }
-            for (size_t i = 0; i < st->fields.size(); ++i)
-                if (PtInRect(&st->fields[i].box, p)) { SetFocus(st->fields[i].edit); break; }
-        }
-        return 0;
-    case WM_LBUTTONUP:
-        if (st && st->press)
-        {
-            POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
-            int id = st->press;
-            st->press = 0;
-            ReleaseCapture();
-            InvalidateRect(h, NULL, FALSE);
-            if (DlgButtonAt(st, p) == id)
-            {
-                bool hasCustom = !st->pendingCover.empty();
-                int kind = COVER_AUTO;
-                FindCoverSource(st->preview, kind);
-                if (id != DB_COVER_AUTO || hasCustom || kind == COVER_CUSTOM) DlgCommand(h, st, id);
-            }
-        }
-        return 0;
-    case WM_DROPFILES:
-        if (st)
-        {
-            HDROP drop = (HDROP)wp;
-            wchar_t buf[MAX_PATH * 4];
-            if (DragQueryFileW(drop, 0, buf, MAX_PATH * 4))
-            {
-                std::wstring f = buf;
-                if (IsImageFile(f)) DlgSetCover(h, st, f);
-                else if (FileExists(f))
-                {
-                    SetWindowTextW(st->hExe, f.c_str());
-                    if (Trim(GetText(st->hName)).empty()) SetWindowTextW(st->hName, StemOf(f).c_str());
-                    DlgSyncPreview(st);
-                    InvalidateRect(h, NULL, FALSE);
-                }
-            }
-            DragFinish(drop);
-        }
-        return 0;
-    case WM_TIMER:
-        if (st && wp == 2 && st->animating)
-        {
-            // Use elapsed time because Windows can coalesce WM_TIMER messages.
-            float t = (float)(GetTickCount() - st->animStartTick) / 190.0f;
-            if (t > 1.0f) t = 1.0f;
-            float inv = 1.0f - t;
-            float ease = 1.0f - inv * inv * inv;
-            int currentY = st->animStartY - (int)(S(8) * ease);
-            SetLayeredWindowAttributes(h, 0, (BYTE)(255.0f * ease + 0.5f), LWA_ALPHA);
-            SetWindowPos(h, NULL, st->animX, currentY, st->width, st->height,
-                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
-            if (t >= 1.0f)
-            {
-                // Lock the exact final location before enabling the position
-                // guard, so even synthetic system-move messages cannot shift it.
-                st->animY = st->animStartY - S(8);
-                SetWindowPos(h, NULL, st->animX, st->animY, st->width, st->height,
-                             SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
-                KillTimer(h, 2);
-                st->animating = false;
-                SetLayeredWindowAttributes(h, 0, 255, LWA_ALPHA);
-                RedrawWindow(h, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN |
-                                              RDW_UPDATENOW | RDW_FRAME);
-            }
-            else InvalidateRect(h, NULL, FALSE);
-            return 0;
-        }
-        if (st && wp == 1)
-        {
-            KillTimer(h, 1);
-            DlgSyncPreview(st);
-            InvalidateRect(h, NULL, FALSE);
-        }
-        return 0;
-    case WM_COMMAND:
-        if (!st) break;
-        if (HIWORD(wp) == EN_SETFOCUS || HIWORD(wp) == EN_KILLFOCUS)
-        {
-            InvalidateRect(h, NULL, FALSE);
-            return 0;
-        }
-        if (HIWORD(wp) == EN_CHANGE)
-        {
-            int id = LOWORD(wp);
-            if (id == ID_EXE || id == ID_DIR) st->missingConfirmed = false;
-            if (!st->error.empty() && id == ID_EXE) { st->error.clear(); InvalidateRect(h, NULL, FALSE); }
-            if (id == ID_NAME || id == ID_EXE || id == ID_GENRE || id == ID_DEV) SetTimer(h, 1, 350, NULL);
-            return 0;
-        }
-        if (LOWORD(wp) == IDOK) { DlgCommand(h, st, DB_SAVE); return 0; }
-        if (LOWORD(wp) == IDCANCEL) { st->done = true; return 0; }
-        break;
-    case WM_CLOSE:
-        if (st) st->done = true;
-        return 0;
-    }
-    return DefWindowProcW(h, msg, wp, lp);
 }
 
 // ===========================================================================
@@ -5189,6 +4994,12 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             POINT p;
             GetCursorPos(&p);
             ScreenToClient(h, &p);
+            if (g_editDlg)
+            {
+                POINT local = { p.x - g_editDlg->x, p.y - g_editDlg->y };
+                SetCursor(LoadCursor(NULL, DlgButtonAt(g_editDlg, local) ? IDC_HAND : IDC_ARROW));
+                return TRUE;
+            }
             const Hot* ht = HotAt(p);
             SetCursor(LoadCursor(NULL, ht && ht->hand ? IDC_HAND : IDC_ARROW));
             return TRUE;
@@ -5275,8 +5086,9 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_LBUTTONUP:
     {
         POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
-        if (g_editDlg && g_editDlg->press)
+        if (g_editDlg)
         {
+            if (!g_editDlg->press) return 0;
             EditDlgState* st = g_editDlg;
             int id = st->press;
             st->press = 0;
@@ -5306,6 +5118,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_LBUTTONDBLCLK:
     {
+        if (g_editDlg) return 0;
         POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         const Hot* ht = HotAt(p);
         if (ht && ht->id == H_CARD) LaunchGame((unsigned)ht->data);
@@ -5482,6 +5295,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 float t = (float)(GetTickCount() - g_overlayStartTick) / 190.0f;
                 if (t > 1.0f) t = 1.0f;
                 g_overlayProgress = t;
+                if (g_editDlg) PositionEditOverlay();
                 active = true;
             }
             for (int i = 0; i < 4; ++i) if (g_togglePosition[i] >= 0.0f) {
@@ -5659,11 +5473,6 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nShow)
     wc.lpfnWndProc = MainProc;
     wc.lpszClassName = L"GameLauncherMain";
     RegisterClassExW(&wc);
-    wc.style = 0;
-    wc.lpfnWndProc = EditDlgProc;
-    wc.lpszClassName = L"GameLauncherEditDlg";
-    RegisterClassExW(&wc);
-
     // Restore the last window position if it's still on a screen.
     RECT work;
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
@@ -5711,8 +5520,14 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nShow)
             if (ctrl && msg.wParam == 'N') { PostMessageW(hwnd, WM_COMMAND, CMD_ADD, 0); continue; }
             if (ctrl && msg.wParam == VK_OEM_COMMA) { PostMessageW(hwnd, WM_COMMAND, CMD_SETTINGS, 0); continue; }
             if (ctrl && msg.wParam == 'I' && g_overlay == OV_NONE) { TogglePanel(); continue; }
-            if (msg.wParam == VK_ESCAPE && g_overlay != OV_NONE) { CloseOverlay(); continue; }
+            if (msg.wParam == VK_ESCAPE && g_overlay != OV_NONE)
+            {
+                if (g_editDlg) CloseEditOverlay(false);
+                else CloseOverlay();
+                continue;
+            }
         }
+        if (g_editDlg && IsDialogMessageW(hwnd, &msg)) continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
