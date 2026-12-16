@@ -3307,19 +3307,27 @@ static void PaintSettings(Canvas& cv)
     g_accentSlider.top = y;
     g_accentSlider.bottom = y + S(18);
     int hueWidth = g_accentSlider.right - g_accentSlider.left;
-    const int hueSteps = 180;
-    for (int k = 0; k < hueSteps; ++k)
-    {
-        RECT hr = { g_accentSlider.left + hueWidth * k / hueSteps, g_accentSlider.top,
-                   g_accentSlider.left + hueWidth * (k + 1) / hueSteps + 1, g_accentSlider.bottom };
-        FillSolid(cv, hr, HueColor(360.0 * k / hueSteps));
-    }
-    // Rounded end caps make the spectrum read as one polished pill-shaped control.
     float trackCy = (g_accentSlider.top + g_accentSlider.bottom) * 0.5f;
     float trackRadius = (g_accentSlider.bottom - g_accentSlider.top) * 0.5f;
-    FillCircle(cv, g_accentSlider.left + trackRadius, trackCy, trackRadius, HueColor(0.0));
-    FillCircle(cv, g_accentSlider.right - trackRadius, trackCy, trackRadius,
-               HueColor(360.0 * (hueSteps - 1) / hueSteps));
+    int capInset = (int)(trackRadius + 0.5f);
+    int innerLeft = g_accentSlider.left + capInset;
+    int innerRight = g_accentSlider.right - capInset;
+    const int hueSteps = 180;
+    int innerWidth = innerRight - innerLeft;
+    // Keep square spectrum segments inside the end caps so the outer silhouette
+    // is genuinely pill-shaped rather than being covered by circles afterward.
+    for (int k = 0; k < hueSteps; ++k)
+    {
+        int segLeft = innerLeft + innerWidth * k / hueSteps;
+        int segRight = innerLeft + innerWidth * (k + 1) / hueSteps + 1;
+        RECT hr = { segLeft, g_accentSlider.top, segRight, g_accentSlider.bottom };
+        double hueAt = 360.0 * (segLeft - g_accentSlider.left) / (double)hueWidth;
+        FillSolid(cv, hr, HueColor(hueAt));
+    }
+    FillCircle(cv, (float)innerLeft, trackCy, trackRadius,
+               HueColor(360.0 * capInset / (double)hueWidth));
+    FillCircle(cv, (float)innerRight, trackCy, trackRadius,
+               HueColor(360.0 * (hueWidth - capInset) / (double)hueWidth));
     StrokeRoundRect(cv, g_accentSlider, trackRadius, 1.0f, T.line);
     COLORREF cc = FromDw((DWORD)g_set.customAccent);
     double hue = HueFromColor(cc);
