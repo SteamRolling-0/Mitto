@@ -4042,11 +4042,11 @@ static void DlgCommand(HWND h, EditDlgState* st, int id)
         InvalidateRect(h, NULL, FALSE);
         break;
     case DB_SAVE:
-        if (AcceptEditDlg(h, st)) { st->ok = true; st->done = true; }
+        if (AcceptEditDlg(h, st)) { st->ok = true; CloseEditOverlay(true); }
         break;
     case DB_CANCEL:
     case DB_CLOSE:
-        st->done = true;
+        CloseEditOverlay(false);
         break;
     }
 }
@@ -4376,80 +4376,6 @@ static LRESULT CALLBACK EditDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProcW(h, msg, wp, lp);
 }
 
-static bool EditGameDialog(HWND owner, Game& game, bool isNew)
-{
-    EditDlgState st;
-    st.game = &game;
-    st.isNew = isNew;
-    st.preview = game;
-    st.preview.uid = g_nextUid++;
-
-    RECT orc, work;
-    GetWindowRect(owner, &orc);
-    MONITORINFO mi;
-    mi.cbSize = sizeof(mi);
-    if (GetMonitorInfoW(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST), &mi)) work = mi.rcWork;
-    else SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-    st.compact = (work.bottom - work.top) < S(740) || (work.right - work.left) < S(880);
-
-    // Explicitly strip every system caption/resize affordance as well as
-    // enforcing a fixed position in EditDlgProc.
-    DWORD style = WS_POPUP | WS_CLIPCHILDREN;
-    style &= ~(WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
-    HWND dlg = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW, L"GameLauncherEditDlg",
-                               isNew ? L"Add a game" : L"Edit game",
-                               style, 0, 0, 100, 100, owner, NULL, g_hInst, &st);
-    if (!dlg) return false;
-    int w = st.width, h = st.height;
-    int x = orc.left + ((orc.right - orc.left) - w) / 2, y = orc.top + ((orc.bottom - orc.top) - h) / 2;
-    if (x + w > work.right) x = work.right - w;
-    if (y + h > work.bottom) y = work.bottom - h;
-    if (x < work.left) x = work.left;
-    if (y < work.top) y = work.top;
-    // Animate asynchronously so Windows can keep processing input and paint
-    // messages throughout the fade instead of blocking the UI thread with Sleep.
-    st.animX = x;
-    st.animY = y;
-    st.animStartY = y + S(8);
-    st.animStartTick = GetTickCount();
-    st.animating = true;
-    SetWindowPos(dlg, NULL, x, st.animStartY, w, h,
-                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
-    SetLayeredWindowAttributes(dlg, 0, 0, LWA_ALPHA);
-
-    // Dim the launcher itself, without hiding or replacing its contents.
-    g_modalShade = true;
-    Repaint();
-    UpdateWindow(owner);
-    EnableWindow(owner, FALSE);
-    ShowWindow(dlg, SW_SHOWNOACTIVATE);
-    SetForegroundWindow(dlg);
-    SetFocus(isNew && game.exe.empty() ? st.hExe : st.hName);
-    SetTimer(dlg, 2, 10, NULL);
-
-    MSG m;
-    BOOL r = 1;
-    while (!st.done && (r = GetMessageW(&m, NULL, 0, 0)) != 0)
-    {
-        if (r == -1) break;
-        if (!IsDialogMessageW(dlg, &m))
-        {
-            TranslateMessage(&m);
-            DispatchMessageW(&m);
-        }
-    }
-    if (r == 0) PostQuitMessage((int)m.wParam);
-
-    // Avoid the old vertical slide, which exposed a black strip while closing.
-    EnableWindow(owner, TRUE);
-    DestroyWindow(dlg);
-    g_modalShade = false;
-    Repaint();
-    SetForegroundWindow(owner);
-    PurgeCovers(st.preview.uid);
-    return st.ok;
-}
-
 // ===========================================================================
 // Actions
 // ===========================================================================
@@ -4606,32 +4532,14 @@ static void AddGame(const std::wstring& exePath)
 {
     Game g;
     if (!exePath.empty()) { g.exe = exePath; g.name = StemOf(exePath); }
-    if (!EditGameDialog(g_hMain, g, true)) return;
-    g.uid = g_nextUid++;
-    g.added = Now();
-    g_games.push_back(g);
-    SaveGames();
-    SetWindowTextW(g_hSearch, L"");
-    if (!InFilter(g, g_set.filter)) g_set.filter = F_ALL;
-    RebuildView();
-    Select(g.uid);
-    ShowToast(L"Added " + g.name + L" to your library");
+    StartEditOverlay(g, true);
 }
 
 static void EditGame(unsigned uid)
 {
     Game* g = GameByUid(uid);
     if (!g) return;
-    Game copy = *g;
-    if (!EditGameDialog(g_hMain, copy, false)) return;
-    g = GameByUid(uid);
-    if (!g) return;
-    PurgeIcons(*g);
-    *g = copy;
-    PurgeCovers(uid);
-    SaveGames();
-    RebuildView();
-    ShowToast(L"Changes saved");
+    StartEditOverlay(*g, false);
 }
 
 static void SetCoverFromFile(unsigned uid, const std::wstring& path)
