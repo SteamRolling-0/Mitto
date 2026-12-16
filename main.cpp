@@ -111,7 +111,8 @@ static const wchar_t* kSortNames[SORT_COUNT] = { L"Name", L"Recently played", L"
 struct Settings
 {
     int  accent, theme, coverSize, sortMode, filter;
-    int  panelMode, panelPrev;   // details panel: PANEL_ALWAYS / PANEL_SELECTED / PANEL_HIDDEN
+    int  customAccent; // packed 0xRRGGBB custom colour
+    int  panelMode, panelPrev;
     bool showTitles, minimizeOnPlay, confirmRemove, showSearch;
     int  winX, winY, winW, winH;
     bool winMax;
@@ -124,7 +125,7 @@ static unsigned          g_selUid = 0;    // selected game (0 = none)
 static Settings          g_set;
 static std::wstring      g_appDir, g_dataPath, g_iniPath;
 
-static const wchar_t* kAppTitle = L"Game Launcher";
+static const wchar_t* kAppTitle = L"Mitto";
 
 // ===========================================================================
 // Theme
@@ -137,23 +138,19 @@ struct Palette
 };
 
 static const Palette kThemes[] = {
-    { L"Graphite", RGB(0x0F,0x10,0x14), RGB(0x15,0x17,0x1C), RGB(0x1D,0x20,0x27), RGB(0x27,0x2B,0x34),
-                   RGB(0x2C,0x30,0x3A), RGB(0xEC,0xEE,0xF2), RGB(0x9A,0xA1,0xAD), RGB(0x6B,0x72,0x80) },
-    { L"Midnight", RGB(0x00,0x00,0x00), RGB(0x07,0x08,0x0A), RGB(0x12,0x13,0x17), RGB(0x1C,0x1E,0x23),
-                   RGB(0x22,0x24,0x2A), RGB(0xEE,0xEF,0xF2), RGB(0x98,0x9D,0xA8), RGB(0x66,0x6B,0x75) },
-    { L"Ocean",    RGB(0x09,0x10,0x1A), RGB(0x0E,0x17,0x24), RGB(0x15,0x21,0x32), RGB(0x1E,0x2D,0x43),
-                   RGB(0x24,0x35,0x4D), RGB(0xE8,0xEE,0xF6), RGB(0x93,0xA3,0xB8), RGB(0x64,0x75,0x8B) },
-    { L"Plum",     RGB(0x0F,0x0B,0x15), RGB(0x16,0x11,0x1E), RGB(0x20,0x19,0x2B), RGB(0x2B,0x22,0x3A),
-                   RGB(0x33,0x29,0x45), RGB(0xEF,0xEA,0xF5), RGB(0xA5,0x9B,0xB5), RGB(0x74,0x6A,0x85) },
+    { L"Midnight", RGB(0x07,0x09,0x0D), RGB(0x0C,0x0E,0x13), RGB(0x14,0x17,0x1E), RGB(0x1B,0x1F,0x28),
+                   RGB(0x27,0x2C,0x37), RGB(0xDD,0xE1,0xE8), RGB(0x92,0x99,0xA7), RGB(0x62,0x6B,0x7A) },
+    { L"Light", RGB(0xE9,0xEC,0xF1), RGB(0xF4,0xF5,0xF8), RGB(0xFF,0xFF,0xFF), RGB(0xE8,0xEB,0xF1),
+                RGB(0xD7,0xDC,0xE5), RGB(0x20,0x25,0x30), RGB(0x66,0x6F,0x7D), RGB(0x91,0x99,0xA5) },
 };
 static const int THEME_COUNT = sizeof(kThemes) / sizeof(kThemes[0]);
 
 struct Accent { const wchar_t* name; COLORREF color; };
 static const Accent kAccents[] = {
-    { L"Indigo", RGB(0x63,0x66,0xF1) }, { L"Blue",   RGB(0x3B,0x82,0xF6) },
-    { L"Cyan",   RGB(0x06,0xB6,0xD4) }, { L"Green",  RGB(0x22,0xC5,0x5E) },
-    { L"Gold",   RGB(0xEA,0xB3,0x08) }, { L"Orange", RGB(0xF9,0x73,0x16) },
-    { L"Red",    RGB(0xEF,0x44,0x44) }, { L"Pink",   RGB(0xEC,0x48,0x99) },
+    { L"Indigo", RGB(0x58,0x5B,0xD8) }, { L"Blue",   RGB(0x2F,0x70,0xD8) },
+    { L"Cyan",   RGB(0x08,0x98,0xB5) }, { L"Green",  RGB(0x1D,0xA5,0x55) },
+    { L"Gold",   RGB(0xC5,0x91,0x08) }, { L"Orange", RGB(0xD9,0x61,0x1D) },
+    { L"Red",    RGB(0xD4,0x3F,0x42) }, { L"Pink",   RGB(0xD0,0x3D,0x88) },
 };
 static const int ACCENT_COUNT = sizeof(kAccents) / sizeof(kAccents[0]);
 
@@ -177,11 +174,11 @@ static const COLORREF kTilePalette[] = {
 };
 
 // Layout constants, in 96-DPI pixels (scaled with S()).
-static const int TITLE_H   = 48;
-static const int SIDEBAR_W = 232;    // full sidebar
+static const int TITLE_H   = 52;
+static const int SIDEBAR_W = 240;    // full sidebar
 static const int RAIL_W    = 68;     // icon-only sidebar on small windows
-static const int PANEL_W   = 360;    // details panel
-static const int PANEL_W_S = 292;    // details panel on small windows
+static const int PANEL_W   = 376;    // details panel
+static const int PANEL_W_S = 304;    // details panel on small windows
 static const int WIDE_W    = 1100;   // below this width the layout goes compact
 static const int TALL_H    = 700;    // below this height, sheets get compact
 
@@ -560,7 +557,7 @@ static bool SaveGames()
     }
     if (!WriteWholeFile(g_dataPath, out.str()))
     {
-        ShowToast(L"Couldn't save your library - is the launcher's folder writable?", true);
+        ShowToast(L"Mitto couldn't save your library. Check that the application folder is writable.", true);
         return false;
     }
     return true;
@@ -578,7 +575,7 @@ static void IniPut(const wchar_t* key, int v)
 
 static void DefaultSettings(Settings& s)
 {
-    s.accent = 0; s.theme = 0; s.coverSize = 1; s.sortMode = SORT_NAME; s.filter = F_ALL;
+    s.accent = 0; s.customAccent = (int)0x585BD8; s.theme = 0; s.coverSize = 1; s.sortMode = SORT_NAME; s.filter = F_ALL;
     s.panelMode = PANEL_SELECTED; s.panelPrev = PANEL_SELECTED;
     s.showTitles = true; s.minimizeOnPlay = false; s.confirmRemove = true; s.showSearch = true;
     s.winX = s.winY = s.winW = s.winH = 0; s.winMax = false;
@@ -589,8 +586,9 @@ static int ClampI(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v
 static void LoadSettings()
 {
     DefaultSettings(g_set);
-    g_set.accent         = ClampI(IniInt(L"Accent", g_set.accent), 0, ACCENT_COUNT - 1);
-    g_set.theme          = ClampI(IniInt(L"Theme", g_set.theme), 0, THEME_COUNT - 1);
+    g_set.accent         = ClampI(IniInt(L"Accent", g_set.accent), 0, ACCENT_COUNT);
+    g_set.customAccent   = ClampI(IniInt(L"CustomAccent", g_set.customAccent), 0, 0xFFFFFF);
+    g_set.theme          = ClampI(IniInt(L"AppearanceMode", 0), 0, 1);
     g_set.coverSize      = ClampI(IniInt(L"CoverSize", g_set.coverSize), 0, 2);
     g_set.sortMode       = ClampI(IniInt(L"Sort", g_set.sortMode), 0, SORT_COUNT - 1);
     g_set.filter         = ClampI(IniInt(L"Filter", g_set.filter), 0, F_COUNT - 1);
@@ -610,7 +608,8 @@ static void LoadSettings()
 static void SaveSettings()
 {
     IniPut(L"Accent", g_set.accent);
-    IniPut(L"Theme", g_set.theme);
+    IniPut(L"CustomAccent", g_set.customAccent);
+    IniPut(L"AppearanceMode", g_set.theme);
     IniPut(L"CoverSize", g_set.coverSize);
     IniPut(L"Sort", g_set.sortMode);
     IniPut(L"Filter", g_set.filter);
@@ -705,6 +704,35 @@ struct Canvas
     }
 };
 
+typedef BOOL (WINAPI *AlphaBlendProc)(HDC, int, int, int, int, HDC, int, int, int, int, BLENDFUNCTION);
+
+// Use the Windows GDI alpha compositor for panel fades instead of doing
+// hundreds of thousands of per-pixel channel operations on the UI thread.
+static bool BlendCanvases(Canvas& dst, int dx, int dy, int w, int h,
+                          Canvas& src, int sx, int sy, BYTE alpha)
+{
+    if (w <= 0 || h <= 0) return true;
+    if (alpha == 255)
+        return BitBlt(dst.dc, dx, dy, w, h, src.dc, sx, sy, SRCCOPY) != FALSE;
+    static AlphaBlendProc blend = NULL;
+    static bool looked = false;
+    if (!looked)
+    {
+        looked = true;
+        HMODULE module = LoadLibraryW(L"msimg32.dll");
+        if (module)
+            blend = reinterpret_cast<AlphaBlendProc>(
+                reinterpret_cast<void*>(GetProcAddress(module, "AlphaBlend")));
+    }
+    if (!blend) return false;
+    BLENDFUNCTION bf;
+    bf.BlendOp = AC_SRC_OVER;
+    bf.BlendFlags = 0;
+    bf.SourceConstantAlpha = alpha;
+    bf.AlphaFormat = 0;
+    return blend(dst.dc, dx, dy, w, h, src.dc, sx, sy, w, h, bf) != FALSE;
+}
+
 static COLORREF Mix(COLORREF a, COLORREF b, double t)   // t = 0 -> a, 1 -> b
 {
     return RGB((int)(GetRValue(a) + (GetRValue(b) - GetRValue(a)) * t + 0.5),
@@ -714,6 +742,40 @@ static COLORREF Mix(COLORREF a, COLORREF b, double t)   // t = 0 -> a, 1 -> b
 
 static inline DWORD ToDw(COLORREF c) { return (DWORD)((GetRValue(c) << 16) | (GetGValue(c) << 8) | GetBValue(c)); }
 static inline COLORREF FromDw(DWORD d) { return RGB((d >> 16) & 255, (d >> 8) & 255, d & 255); }
+
+static COLORREF HueColor(double hue)
+{
+    while (hue < 0.0) hue += 360.0;
+    while (hue >= 360.0) hue -= 360.0;
+    const double sat = 0.78, val = 0.84;
+    double chroma = val * sat, h = hue / 60.0;
+    double x = chroma * (1.0 - fabs(fmod(h, 2.0) - 1.0));
+    double rr = 0, gg = 0, bb = 0;
+    if (h < 1) { rr = chroma; gg = x; }
+    else if (h < 2) { rr = x; gg = chroma; }
+    else if (h < 3) { gg = chroma; bb = x; }
+    else if (h < 4) { gg = x; bb = chroma; }
+    else if (h < 5) { rr = x; bb = chroma; }
+    else { rr = chroma; bb = x; }
+    double m = val - chroma;
+    return RGB((int)((rr + m) * 255.0 + 0.5), (int)((gg + m) * 255.0 + 0.5), (int)((bb + m) * 255.0 + 0.5));
+}
+static double HueFromColor(COLORREF color)
+{
+    double r = GetRValue(color) / 255.0;
+    double g = GetGValue(color) / 255.0;
+    double b = GetBValue(color) / 255.0;
+    double hi = std::max(r, std::max(g, b));
+    double lo = std::min(r, std::min(g, b));
+    double d = hi - lo;
+    if (d < 0.000001) return 0.0;
+    double h;
+    if (hi == r) h = 60.0 * fmod((g - b) / d, 6.0);
+    else if (hi == g) h = 60.0 * ((b - r) / d + 2.0);
+    else h = 60.0 * ((r - g) / d + 4.0);
+    if (h < 0.0) h += 360.0;
+    return h;
+}
 static inline float Clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 
 static inline void BlendDw(DWORD* p, DWORD c, int a)   // a: 0..256
@@ -831,6 +893,17 @@ static void FillRoundRect(Canvas& cv, const RECT& r, float rad, COLORREF c1, int
     }
 }
 
+// Premium accent surface: a soft highlight at the top fading into a richer shade below.
+static void AccentFill(Canvas& cv, const RECT& r, float rad, bool hover = false, bool pressed = false)
+{
+    // A richer, restrained gradient: brighter at the top, deeper toward the base.
+    double highlight = pressed ? 0.24 : (hover ? 0.40 : 0.33);
+    double shade = pressed ? 0.28 : (hover ? 0.15 : 0.21);
+    COLORREF top = Mix(A, C_WHITE, highlight);
+    COLORREF bottom = Mix(A, C_BLACK, shade);
+    FillRoundRect(cv, r, rad, top, 255, bottom, 2);
+}
+
 // Vertical opacity ramp inside a rounded rectangle (cover overlays).
 static void FadeRoundRect(Canvas& cv, const RECT& r, float rad, COLORREF c, int opTop, int opBottom)
 {
@@ -888,6 +961,8 @@ static void StrokeRoundRect(Canvas& cv, const RECT& r, float rad, float width, C
         }
     }
 }
+
+
 
 static void DropShadow(Canvas& cv, const RECT& r, float rad, float blur, int offsetY, int opacity)
 {
@@ -1312,38 +1387,119 @@ static void FillRoundTri(Canvas& cv, const float* v, float rad, COLORREF c, int 
     FillPolygon(cv, pts, n / 2, c, opacity);
 }
 
-// The app logo: a dark glass tile tinted with the accent and a white play triangle.
+// The app logo: a centred, exactly mirrored M with accent-derived shading.
 static void DrawLogo(Canvas& cv, int x, int y, int size)
 {
-    float s = (float)size;
-    RECT r = { x, y, x + size, y + size };
-    float rad = s * 0.26f;
-    float cx = x + s * 0.5f, cy = y + s * 0.5f;
+    const float s = (float)size;
+    RECT tile = { x, y, x + size, y + size };
 
-    // tile: near-black with a hint of the accent, lighter at the top
-    FillRoundRect(cv, r, rad, Mix(RGB(0x24, 0x25, 0x2E), A, 0.16), 255, Mix(RGB(0x0E, 0x0F, 0x14), A, 0.06), 2);
-    // hairline rim, brighter along the top edge
-    StrokeRoundRect(cv, r, rad, std::max(1.0f, s * 0.012f), C_WHITE, 34);
-    RECT sheen = r;
-    FadeRoundRect(cv, sheen, rad, C_WHITE, 20, 0);
+    // Keep the tile neutral so every accent remains legible.
+    FillRoundRect(cv, tile, s * 0.23f,
+                  RGB(0x0B,0x14,0x25), 255,
+                  RGB(0x19,0x29,0x40), 2);
+    StrokeRoundRect(cv, tile, s * 0.23f, std::max(1.0f, s * 0.012f),
+                    Mix(A, RGB(0x52,0x69,0x87), 0.68), 52);
 
-    // play triangle, optically centred
-    float h = s * 0.44f, w = h * 0.90f;
-    float lx = cx - w * 0.40f;
-    float tri[6] = { lx, cy - h / 2, lx + w, cy, lx, cy + h / 2 };
-    FillRoundTri(cv, tri, s * 0.05f, C_WHITE);
-}
+    // Every right-hand coordinate is the exact mirror of the left-hand
+    // coordinate around x = 0.5. The shared centre points keep the M aligned.
+    const float p[38] = {
+        x+s*0.5000f, y+s*0.4414f,
+        x+s*0.2539f, y+s*0.3018f,
+        x+s*0.2393f, y+s*0.3164f,
+        x+s*0.2393f, y+s*0.6621f,
+        x+s*0.2520f, y+s*0.6729f,
+        x+s*0.3447f, y+s*0.6152f,
+        x+s*0.3545f, y+s*0.5977f,
+        x+s*0.3545f, y+s*0.4883f,
+        x+s*0.4883f, y+s*0.5713f,
+        x+s*0.5000f, y+s*0.5791f,
+        x+s*0.5117f, y+s*0.5713f,
+        x+s*0.6455f, y+s*0.4883f,
+        x+s*0.6455f, y+s*0.5977f,
+        x+s*0.6553f, y+s*0.6152f,
+        x+s*0.7480f, y+s*0.6729f,
+        x+s*0.7607f, y+s*0.6621f,
+        x+s*0.7607f, y+s*0.3164f,
+        x+s*0.7461f, y+s*0.3018f,
+        x+s*0.5000f, y+s*0.4414f
+    };
 
-// ===========================================================================
-// Fonts, window frame helpers
-// ===========================================================================
+    // Accent-derived tonal range. The hue follows the selected accent while
+    // the light and dark mixes preserve the logo's folded, dimensional finish.
+    const COLORREF face       = Mix(A, C_WHITE, 0.10);
+    const COLORREF upper      = Mix(A, C_WHITE, 0.48);
+    const COLORREF upperSoft  = Mix(A, C_WHITE, 0.29);
+    const COLORREF lower      = Mix(A, C_BLACK, 0.34);
+    const COLORREF deep       = Mix(A, C_BLACK, 0.52);
+    const COLORREF edge       = Mix(A, C_BLACK, 0.42);
 
-static HFONT MakeFontFace(double pt, int weight, const wchar_t* face)
-{
-    int h = -(int)(pt * g_dpi / 72.0 + 0.5);
-    return CreateFontW(h, 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                       OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                       DEFAULT_PITCH | FF_DONTCARE, face);
+    float shadow[38];
+    for (int i = 0; i < 38; i += 2)
+    {
+        shadow[i] = p[i] + s * 0.002f;
+        shadow[i + 1] = p[i + 1] + s * 0.012f;
+    }
+    FillPolygon(cv, shadow, 19, RGB(0x02,0x07,0x12), 145);
+
+    // Main M silhouette.
+    FillPolygon(cv, p, 19, face);
+
+    // Matching upper-left and upper-right lit faces.
+    const float topFacet[14] = {
+        x+s*0.2539f, y+s*0.3018f,
+        x+s*0.4883f, y+s*0.4414f,
+        x+s*0.5000f, y+s*0.4482f,
+        x+s*0.5117f, y+s*0.4414f,
+        x+s*0.7461f, y+s*0.3018f,
+        x+s*0.5117f, y+s*0.4268f,
+        x+s*0.5000f, y+s*0.4336f
+    };
+    FillPolygon(cv, topFacet, 7, upper, 105);
+
+    // Lower outer legs, mirrored around the centre.
+    const float leftLower[10] = {
+        x+s*0.2393f, y+s*0.5000f,
+        x+s*0.3545f, y+s*0.4883f,
+        x+s*0.3545f, y+s*0.5977f,
+        x+s*0.3447f, y+s*0.6152f,
+        x+s*0.2520f, y+s*0.6729f
+    };
+    const float rightLower[10] = {
+        x+s*0.7607f, y+s*0.5000f,
+        x+s*0.6455f, y+s*0.4883f,
+        x+s*0.6455f, y+s*0.5977f,
+        x+s*0.6553f, y+s*0.6152f,
+        x+s*0.7480f, y+s*0.6729f
+    };
+    FillPolygon(cv, leftLower, 5, lower, 68);
+    FillPolygon(cv, rightLower, 5, lower, 68);
+
+    // Recessed inner folds: same shape and opacity on both sides.
+    const float leftFold[8] = {
+        x+s*0.3545f, y+s*0.4883f,
+        x+s*0.5000f, y+s*0.5791f,
+        x+s*0.5000f, y+s*0.6070f,
+        x+s*0.3545f, y+s*0.5230f
+    };
+    const float rightFold[8] = {
+        x+s*0.6455f, y+s*0.4883f,
+        x+s*0.5000f, y+s*0.5791f,
+        x+s*0.5000f, y+s*0.6070f,
+        x+s*0.6455f, y+s*0.5230f
+    };
+    FillPolygon(cv, leftFold, 4, deep, 58);
+    FillPolygon(cv, rightFold, 4, deep, 58);
+
+    // Subtle highlight along the upper ribbon, plus a restrained central
+    // crease. Both details use the selected accent's tonal family.
+    Line(cv, x+s*0.260f, y+s*0.309f, x+s*0.488f, y+s*0.444f,
+         std::max(0.7f, s*0.010f), upperSoft, 105);
+    Line(cv, x+s*0.764f, y+s*0.309f, x+s*0.512f, y+s*0.444f,
+         std::max(0.7f, s*0.010f), upperSoft, 105);
+    Line(cv, x+s*0.3545f, y+s*0.493f, x+s*0.500f, y+s*0.584f,
+         std::max(0.7f, s*0.009f), edge, 72);
+    Line(cv, x+s*0.6455f, y+s*0.493f, x+s*0.500f, y+s*0.584f,
+         std::max(0.7f, s*0.009f), edge, 72);
 }
 
 static int CALLBACK FontFoundProc(const LOGFONTW*, const TEXTMETRICW*, DWORD, LPARAM lp)
@@ -1363,6 +1519,17 @@ static bool FontExists(const wchar_t* face)
     EnumFontFamiliesExW(dc, &lf, (FONTENUMPROCW)FontFoundProc, (LPARAM)&found, 0);
     ReleaseDC(NULL, dc);
     return found;
+}
+
+// Create a point-sized font using the current window DPI.
+static HFONT MakeFontFace(double pt, int weight, const wchar_t* face)
+{
+    int dpi = (g_dpi > 0) ? g_dpi : 96;
+    int height = -(int)(pt * dpi / 72.0 + 0.5);
+    if (height == 0) height = -1;
+    return CreateFontW(height, 0, 0, 0, weight, FALSE, FALSE, FALSE,
+                       DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                       CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, face);
 }
 
 static HFONT MakeFont(double pt, int weight, bool display = false)
@@ -1782,7 +1949,9 @@ static void RenderAutoCover(Bitmap32& out, int w, int h, const Game& g)
     Canvas cv(NULL, all, 0, 0);
     if (!cv.px) return;
     const IconSet& ic = GetIcons(g);
-    COLORREF acc = ic.accent;
+    // Automatic cover backgrounds follow the launcher's selected accent;
+    // the extracted game icon itself remains unchanged.
+    COLORREF acc = A;
 
     COLORREF c1 = Mix(acc, C_BLACK, 0.25), c2 = Mix(acc, C_BLACK, 0.80);
     for (int y = 0; y < h; ++y)
@@ -1968,13 +2137,18 @@ enum HotId
     H_NONE, H_SEARCHBOX, H_ADD, H_NAV, H_SETTINGS, H_NOWPLAYING, H_SORT, H_SIZE, H_GRID_BG,
     H_CARD, H_CARD_PLAY, H_CARD_FAV, H_GRID_THUMB, H_PANEL_THUMB, H_EMPTY_ADD, H_CLEAR_SEARCH,
     H_P_COVER, H_P_PLAY, H_P_FAV, H_P_EDIT, H_P_FOLDER, H_P_SETCOVER, H_P_MORE, H_P_RECENT,
-    H_OV_BG, H_OV_PANEL, H_OV_CLOSE, H_SET_ACCENT, H_SET_THEME, H_SET_SIZE, H_SET_TOGGLE,
+    H_OV_BG, H_OV_PANEL, H_OV_CLOSE, H_SET_ACCENT, H_SET_HUE, H_SET_THEME, H_SET_SIZE, H_SET_TOGGLE,
     H_SET_RESET, H_SET_DONE, H_CONF_CANCEL, H_CONF_OK, H_PANEL_TOGGLE, H_PANEL_CLOSE, H_SET_PANEL
 };
 
 struct Hot { RECT r, vis; int id, data; bool hand; };
 
-enum Overlay { OV_NONE, OV_SETTINGS, OV_CONFIRM };
+static void PaintEditOverlay(Canvas& cv);
+static void PositionEditOverlay();
+static void CloseEditOverlay(bool save);
+static void Select(unsigned uid);
+
+enum Overlay { OV_NONE, OV_SETTINGS, OV_CONFIRM, OV_EDIT };
 
 enum
 {
@@ -1983,7 +2157,7 @@ enum
 };
 
 static const UINT WM_APP_EXITED = WM_APP + 2;
-static const UINT_PTR TIMER_TOAST = 1, TIMER_SCROLL = 2, TIMER_CLOCK = 3;
+static const UINT_PTR TIMER_TOAST = 1, TIMER_SCROLL = 2, TIMER_CLOCK = 3, TIMER_ANIM = 4;
 
 struct Scroller { float pos, target; int content, view; };
 
@@ -1995,10 +2169,18 @@ static RECT g_rcTitle, g_rcSide, g_rcGrid, g_rcPanel, g_rcSearch, g_rcMin, g_rcM
 static int  g_capHover = 0, g_capPressed = 0;
 static std::vector<Hot> g_hots;
 static int  g_hoverId = H_NONE, g_hoverData = -1, g_pressId = H_NONE, g_pressData = -1;
+static float g_buttonHoverProgress = 0.0f;
+static int g_buttonAnimId = H_NONE, g_buttonAnimData = -1;
 static Scroller g_gridScroll = { 0, 0, 0, 0 }, g_panelScroll = { 0, 0, 0, 0 };
 static int  g_drag = 0, g_dragY0 = 0;
 static float g_dragPos0 = 0, g_dragScale[2] = { 1, 1 };
 static int  g_overlay = OV_NONE;
+static float g_overlayProgress = 1.0f;
+static DWORD g_overlayStartTick = 0;
+static bool g_modalShade = false;
+struct EditDlgState;
+static EditDlgState* g_editDlg = NULL;
+static WNDPROC g_oldDlgEditProc = NULL;
 static unsigned g_confirmUid = 0, g_menuUid = 0;
 static std::wstring g_toast;
 static bool g_toastError = false;
@@ -2007,6 +2189,10 @@ static WINDOWPLACEMENT g_wpPrev;
 static bool g_minimizedForGame = false;
 static int  g_gridCols = 1;
 static std::vector<RunningGame> g_running;
+static RECT g_accentSlider = { 0, 0, 0, 0 };
+static bool g_accentDrag = false;
+static int g_themeFade = 0;
+static float g_togglePosition[4] = { -1.0f, -1.0f, -1.0f, -1.0f };
 static bool g_rail = false;        // sidebar collapsed to icons
 static bool g_shortH = false;      // window too short for roomy sheets
 static std::wstring g_tipText;     // tooltip for rail icons (painted last)
@@ -2026,8 +2212,9 @@ static long long RunningSince(unsigned uid)
 
 static void ApplyTheme()
 {
+    g_set.theme = ClampI(g_set.theme, 0, 1);
     T = kThemes[g_set.theme];
-    A = kAccents[g_set.accent].color;
+    A = g_set.accent == ACCENT_COUNT ? FromDw((DWORD)g_set.customAccent) : kAccents[g_set.accent].color;
     double lum = (0.299 * GetRValue(A) + 0.587 * GetGValue(A) + 0.114 * GetBValue(A)) / 255.0;
     A_INK = lum > 0.62 ? RGB(0x14, 0x15, 0x18) : C_WHITE;
     if (g_brRaised) DeleteObject(g_brRaised);
@@ -2121,15 +2308,15 @@ struct GridGeom { RECT view; int cw, ch, titleH, gapX, gapY, cols, cellW, cellH,
 static GridGeom ComputeGrid()
 {
     GridGeom G;
-    int side = g_rail ? S(20) : S(28);
-    SetRect(&G.view, g_rcGrid.left + side, g_rcGrid.top + (g_shortH ? S(68) : S(80)), g_rcGrid.right - S(18), g_rcGrid.bottom);
+    int side = g_rail ? S(22) : S(32);
+    SetRect(&G.view, g_rcGrid.left + side, g_rcGrid.top + (g_shortH ? S(70) : S(86)), g_rcGrid.right - S(22), g_rcGrid.bottom);
     G.cw = S(kCoverSizes[g_set.coverSize][0]);
     G.ch = S(kCoverSizes[g_set.coverSize][1]);
     G.titleH = g_set.showTitles ? S(48) : 0;
-    int minGap = S(20), vw = G.view.right - G.view.left;
+    int minGap = S(24), vw = G.view.right - G.view.left;
     G.cols = std::max(1, (vw + minGap) / (G.cw + minGap));
-    G.gapX = G.cols > 1 ? std::min(S(44), (vw - G.cols * G.cw) / (G.cols - 1)) : 0;
-    G.gapY = S(20);
+    G.gapX = G.cols > 1 ? std::min(S(48), (vw - G.cols * G.cw) / (G.cols - 1)) : 0;
+    G.gapY = S(26);
     G.cellW = G.cw + G.gapX;
     G.cellH = G.ch + G.titleH + G.gapY;
     int n = (int)g_view.size(), rows = (n + G.cols - 1) / G.cols;
@@ -2238,7 +2425,7 @@ static void Button(Canvas& cv, const RECT& r, const std::wstring& label, int sty
     switch (style)
     {
     case BS_ACCENT:
-        fill = !enabled ? T.raised : prs ? Mix(A, C_BLACK, 0.2) : hov ? Mix(A, C_WHITE, 0.12) : A;
+        fill = !enabled ? T.raised : A;
         text = enabled ? A_INK : T.faint;
         break;
     case BS_SOFT:
@@ -2254,7 +2441,26 @@ static void Button(Canvas& cv, const RECT& r, const std::wstring& label, int sty
         text = C_WHITE;
         break;
     }
-    if (fill != 0xFFFFFFFF) FillRoundRect(cv, r, rad, fill);
+    if (style == BS_ACCENT && enabled)
+        AccentFill(cv, r, rad, hov, prs);
+    else if (fill != 0xFFFFFFFF)
+    {
+        // Give every filled button a quiet vertical lift, while keeping the
+        // accent action richer and more prominent than secondary controls.
+        double highlight = prs ? 0.004 : (hov ? 0.016 : 0.006);
+        double shade = prs ? 0.12 : (hov ? 0.075 : 0.09);
+        COLORREF top = Mix(fill, C_WHITE, highlight);
+        COLORREF bottom = Mix(fill, C_BLACK, shade);
+        RECT visual = r;
+        bool animatingThis = hotId == g_buttonAnimId && data == g_buttonAnimData;
+        float lift = animatingThis ? g_buttonHoverProgress * Sf(1.0f) : 0.0f;
+        if (prs) lift = -Sf(1.0f);
+        if (lift != 0.0f) {
+            InflateRect(&visual, (int)(lift * 0.45f), (int)(lift * 0.45f));
+            OffsetRect(&visual, 0, (int)(-lift * 0.35f));
+        }
+        FillRoundRect(cv, visual, rad, top, 255, bottom, 2);
+    }
     Text(cv, label, r, font, text, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     if (hotId != H_NONE && enabled)
     {
@@ -2263,13 +2469,50 @@ static void Button(Canvas& cv, const RECT& r, const std::wstring& label, int sty
     }
 }
 
-static void Toggle(Canvas& cv, const RECT& r, bool on, bool hover)
+static bool BehaviourToggleValue(int index)
 {
+    switch (index)
+    {
+    case 0: return g_set.showTitles;
+    case 1: return g_set.minimizeOnPlay;
+    case 2: return g_set.confirmRemove;
+    case 3: return g_set.showSearch;
+    }
+    return false;
+}
+
+static void SetBehaviourToggleValue(int index, bool value)
+{
+    switch (index)
+    {
+    case 0: g_set.showTitles = value; break;
+    case 1: g_set.minimizeOnPlay = value; break;
+    case 2: g_set.confirmRemove = value; break;
+    case 3: g_set.showSearch = value; break;
+    }
+}
+
+static void Toggle(Canvas& cv, const RECT& r, bool on, bool hover, int animKey = -1)
+{
+    // One animated value drives the entire switch: track colour and knob position
+    // can never disagree while a setting is transitioning.
+    float t = on ? 1.0f : 0.0f;
+    if (animKey >= 0 && animKey < 4)
+    {
+        if (g_togglePosition[animKey] < 0.0f)
+            g_togglePosition[animKey] = t;
+        t = (float)std::max(0.0, std::min(1.0, (double)g_togglePosition[animKey]));
+    }
+
     float rad = (r.bottom - r.top) * 0.5f;
-    FillRoundRect(cv, r, rad, on ? (hover ? Mix(A, C_WHITE, 0.1) : A) : (hover ? Mix(T.raised, C_WHITE, 0.08) : T.raised));
+    COLORREF track = Mix(T.raised, A, t);
+    if (hover) track = Mix(track, C_WHITE, 0.045);
+    FillRoundRect(cv, r, rad, track);
+
     float d = (r.bottom - r.top) - Sf(6);
-    float cx = on ? r.right - Sf(3) - d / 2 : r.left + Sf(3) + d / 2;
-    FillCircle(cv, cx, (r.top + r.bottom) * 0.5f, d / 2, on ? A_INK : T.muted);
+    float left = r.left + Sf(3) + d / 2, right = r.right - Sf(3) - d / 2;
+    COLORREF knob = Mix(T.muted, A_INK, t);
+    FillCircle(cv, left + (right - left) * t, (r.top + r.bottom) * 0.5f, d / 2, knob);
 }
 
 static void Scrollbar(Canvas& cv, const RECT& track, const Scroller& s, int hotId, int which)
@@ -2293,7 +2536,6 @@ static void KeyChip(Canvas& cv, int x, int y, const std::wstring& key, int& outW
     int w = TextWidth(cv.dc, g_fTiny, key) + S(14);
     RECT r = { x, y, x + w, y + S(20) };
     FillRoundRect(cv, r, Sf(5), T.raised);
-    StrokeRoundRect(cv, r, Sf(5), 1.0f, T.line);
     Text(cv, key, r, g_fTiny, T.muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     outW = w;
 }
@@ -2315,7 +2557,10 @@ static void UpdateSearchVisibility()
 
 static void PaintTitleBar(Canvas& cv)
 {
-    FillSolid(cv, g_rcTitle, T.side);
+    FillRoundRect(cv, g_rcTitle, 0.0f, Mix(T.side, C_WHITE, g_set.theme == 0 ? 0.055 : 0.025),
+                  255, T.side, 2);
+    HLine(cv, g_rcTitle.left, g_rcTitle.right, g_rcTitle.bottom - 1,
+          Mix(T.line, C_WHITE, g_set.theme == 0 ? 0.12 : 0.18));
     int logo = S(24);
     DrawLogo(cv, g_rail ? (g_rcSide.right - logo) / 2 : S(16), (S(TITLE_H) - logo) / 2, logo);
     if (!g_rail)
@@ -2414,13 +2659,14 @@ static void SetTip(const RECT& anchor, const std::wstring& text)
 // Compact sidebar: icons only, with tooltips.
 static void PaintRail(Canvas& cv)
 {
-    FillSolid(cv, g_rcSide, T.side);
+    FillRoundRect(cv, g_rcSide, 0.0f, T.side, 255,
+                  Mix(T.side, C_WHITE, g_set.theme == 0 ? 0.045 : 0.035), 2);
     int cx = (g_rcSide.left + g_rcSide.right) / 2;
     int y = g_rcSide.top + S(10);
 
     RECT add = { cx - S(22), y, cx + S(22), y + S(44) };
     bool hov = Hovered(H_ADD), prs = Pressed(H_ADD);
-    FillRoundRect(cv, add, Sf(12), prs ? Mix(A, C_BLACK, 0.2) : hov ? Mix(A, C_WHITE, 0.12) : A);
+    AccentFill(cv, add, Sf(12), hov, prs);
     GlyphPlus(cv, (float)cx, (add.top + add.bottom) * 0.5f, Sf(14), A_INK);
     RECT vis = Tipped(add);
     AddHot(add, H_ADD, 0, true, &vis);
@@ -2446,7 +2692,7 @@ static void PaintRail(Canvas& cv)
         NavIcon(cv, f, (float)cx, (r.top + r.bottom) * 0.5f, ic, bg);
         RECT v = Tipped(r);
         AddHot(r, H_NAV, f, true, &v);
-        if (h) SetTip(r, std::wstring(kFilterNames[f]) + L"  ·  " + ToWStr(count));
+        if (h) SetTip(r, std::wstring(kFilterNames[f]) + L"  |  " + ToWStr(count));
         y += S(50);
     }
 
@@ -2474,7 +2720,7 @@ static void PaintRail(Canvas& cv)
             RECT nv = Tipped(ring);
             AddHot(ring, H_NOWPLAYING, (int)rg.uid, true, &nv);
             if (Hovered(H_NOWPLAYING, (int)rg.uid))
-                SetTip(ring, L"Now playing: " + g->name + L"  ·  " + FormatDuration(Now() - rg.start));
+                SetTip(ring, L"Now playing: " + g->name + L"  |  " + FormatDuration(Now() - rg.start));
         }
     }
 }
@@ -2502,7 +2748,7 @@ static void PaintSidebar(Canvas& cv)
 
     RECT add = { x0, y, x1, y + S(40) };
     bool hov = Hovered(H_ADD), prs = Pressed(H_ADD);
-    FillRoundRect(cv, add, Sf(10), prs ? Mix(A, C_BLACK, 0.2) : hov ? Mix(A, C_WHITE, 0.12) : A);
+    AccentFill(cv, add, Sf(10), hov, prs);
     int tw = TextWidth(cv.dc, g_fButton, L"Add game");
     float gx = (add.left + add.right - tw) * 0.5f - Sf(12);
     GlyphPlus(cv, gx, (add.top + add.bottom) * 0.5f, Sf(11), A_INK);
@@ -2589,16 +2835,16 @@ static void PaintCard(Canvas& cv, const GridGeom& G, const RECT& cover, const Ga
     bool hov = g_hoverData == uid && (g_hoverId == H_CARD || g_hoverId == H_CARD_PLAY || g_hoverId == H_CARD_FAV);
     bool ok = CanLaunch(g);
     bool running = IsRunning(g.uid);
-    float rad = Sf(10);
+    float rad = Sf(12);
 
     RECT c = cover;
     if (hov) OffsetRect(&c, 0, -S(3));
-    DropShadow(cv, c, rad, Sf(hov ? 18 : 12), S(hov ? 10 : 6), hov ? 150 : 90);
+    DropShadow(cv, c, rad, Sf(hov ? 16 : 10), S(hov ? 9 : 5), hov ? 132 : 76);
     if (sel)
     {
         RECT ring = c;
         InflateRect(&ring, S(4), S(4));
-        StrokeRoundRect(cv, ring, rad + S(4), Sf(2.2f), A);
+        StrokeRoundRect(cv, ring, rad + S(4), Sf(1.7f), A);
     }
     const CoverEntry& ce = GetCover(g, G.cw, G.ch);
     DrawBitmap(cv, ce.img, c.left, c.top, rad, ok ? 0 : 70, ok ? 0.0f : 0.85f);
@@ -2657,7 +2903,7 @@ static void PaintCard(Canvas& cv, const GridGeom& G, const RECT& cover, const Ga
 
 static void PaintGrid(Canvas& cv)
 {
-    FillSolid(cv, g_rcGrid, T.base);
+    FillRoundRect(cv, g_rcGrid, 0.0f, T.base);
     GridGeom G = ComputeGrid();
     g_gridCols = G.cols;
 
@@ -2751,7 +2997,7 @@ static void PaintGrid(Canvas& cv)
             RECT t1 = { zone.left, zone.top + S(122), zone.right, zone.top + S(154) };
             Text(cv, L"Build your library", t1, g_fH1, T.text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             RECT t2 = { zone.left + S(30), zone.top + S(156), zone.right - S(30), zone.top + S(198) };
-            Text(cv, L"Drop a game's .exe anywhere on this window, or browse for one. Covers are made automatically.",
+            Text(cv, L"Add a game by dropping its executable here or browsing for it. Cover artwork is generated automatically.",
                  t2, g_fBody, T.muted, DT_CENTER | DT_WORDBREAK);
             RECT b = { cx - S(96), zone.top + S(214), cx + S(96), zone.top + S(256) };
             Button(cv, b, L"Browse for a game", BS_ACCENT, H_EMPTY_ADD);
@@ -2764,7 +3010,7 @@ static void PaintGrid(Canvas& cv)
             Text(cv, searching ? L"No games match your search" : L"Nothing here yet", t1, g_fH1, T.text,
                  DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
             RECT t2 = { g_rcGrid.left + S(20), cy + S(40), g_rcGrid.right - S(20), cy + S(62) };
-            Text(cv, searching ? L"Try a different name, genre or developer." : L"Games will show up here as you play and star them.",
+            Text(cv, searching ? L"Try another title, genre or developer." : L"Your games will appear here once they have been added to your library.",
                  t2, g_fBody, T.muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
             if (searching)
             {
@@ -2867,7 +3113,7 @@ static int PaintGamePanel(Canvas& cv, const Game& g, int top, const RECT& clip)
     Text(cv, g.name, nr, g_fH1, T.text, DT_CENTER | DT_WORDBREAK | DT_END_ELLIPSIS);
     y += nh + S(4);
     std::wstring meta = g.developer;
-    if (!g.genre.empty()) meta += (meta.empty() ? L"" : L"  ·  ") + g.genre;
+    if (!g.genre.empty()) meta += (meta.empty() ? L"" : L"  |  ") + g.genre;
     if (meta.empty()) meta = IsUri(g.exe) ? L"Link" : FileNameOf(g.exe);
     RECT mr = { x0, y, x1, y + S(20) };
     Text(cv, meta, mr, g_fSmall, T.muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
@@ -2880,7 +3126,7 @@ static int PaintGamePanel(Canvas& cv, const Game& g, int top, const RECT& clip)
         FillRoundRect(cv, play, Sf(12), Mix(C_GREEN, T.side, 0.78));
         StrokeRoundRect(cv, play, Sf(12), 1.0f, Mix(C_GREEN, T.side, 0.4));
         FillCircle(cv, play.left + Sf(26), (play.top + play.bottom) * 0.5f, Sf(5), C_GREEN);
-        std::wstring t = L"Playing  ·  " + FormatDuration(Now() - RunningSince(g.uid));
+        std::wstring t = L"Playing  |  " + FormatDuration(Now() - RunningSince(g.uid));
         Text(cv, t, play, g_fButton, C_GREEN, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
     else
@@ -2948,7 +3194,7 @@ static int PaintGamePanel(Canvas& cv, const Game& g, int top, const RECT& clip)
     // notes
     SectionLabel(cv, x0, y, x1, L"NOTES");
     y += S(22);
-    std::wstring notes = g.notes.empty() ? L"No notes yet. Use Edit to add tips, keybinds or mod info."
+    std::wstring notes = g.notes.empty() ? L"No notes have been added. Edit this game to include helpful details, controls or mod information."
                                          : NormalizeNewlines(g.notes, true);
     int th = TextHeight(cv.dc, g_fSmall, notes, x1 - x0 - S(28), DT_WORDBREAK | DT_EDITCONTROL);
     RECT nb = { x0, y, x1, y + th + S(28) };
@@ -2966,7 +3212,7 @@ static int PaintOverviewPanel(Canvas& cv, int top, const RECT& clip)
     Text(cv, L"Your library", t, g_fH1, T.text, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     y += S(30);
     RECT st = { x0, y, x1, y + S(20) };
-    Text(cv, g_games.empty() ? L"Add a game to get started." : L"Select a game to see its details.", st, g_fSmall, T.muted,
+    Text(cv, g_games.empty() ? L"Add a game to begin building your library." : L"Select a game to view its details and launch options.", st, g_fSmall, T.muted,
          DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     y += S(36);
 
@@ -2990,7 +3236,7 @@ static int PaintOverviewPanel(Canvas& cv, int top, const RECT& clip)
     if (recent.empty())
     {
         RECT r = { x0, y, x1, y + S(20) };
-        Text(cv, L"Nothing played yet.", r, g_fSmall, T.faint, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        Text(cv, L"No recent activity to display.", r, g_fSmall, T.faint, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         y += S(30);
     }
     for (size_t k = 0; k < recent.size() && k < 5; ++k)
@@ -3003,7 +3249,7 @@ static int PaintOverviewPanel(Canvas& cv, int top, const RECT& clip)
         RECT nr = { x0 + S(50), y + S(12), x1, y + S(32) };
         Text(cv, g.name, nr, g_fBodySemi, T.text, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         RECT dr = { x0 + S(50), y + S(32), x1, y + S(50) };
-        Text(cv, FormatRelative(g.lastPlayed) + L"  ·  " + FormatDuration(g.playSeconds), dr, g_fSmall, T.muted,
+        Text(cv, FormatRelative(g.lastPlayed) + L"  |  " + FormatDuration(g.playSeconds), dr, g_fSmall, T.muted,
              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         AddHotClipped(row, clip, H_P_RECENT, (int)g.uid);
         y += S(64);
@@ -3059,56 +3305,73 @@ static void PaintToast(Canvas& cv)
 {
     if (g_toast.empty()) return;
     int tw = TextWidth(cv.dc, g_fBodySemi, g_toast);
-    int w = std::min(tw + S(68), (int)(g_rcGrid.right - g_rcGrid.left) - S(40)), h = S(46);
+    int available = (int)(g_rcGrid.right - g_rcGrid.left) - S(40);
+    int w = std::min(tw + S(g_toastError ? 100 : 68), available);
+    int h = S(g_toastError ? 52 : 46);
     int cx = (g_rcGrid.left + g_rcGrid.right) / 2;
     RECT r = { cx - w / 2, g_rcGrid.bottom - S(28) - h, cx + w / 2, g_rcGrid.bottom - S(28) };
-    DropShadow(cv, r, h * 0.5f, Sf(20), S(8), 160);
-    FillRoundRect(cv, r, h * 0.5f, Mix(T.raised, C_WHITE, 0.04));
-    StrokeRoundRect(cv, r, h * 0.5f, 1.0f, Mix(T.line, C_WHITE, 0.08));
-    float icx = r.left + Sf(26), icy = (r.top + r.bottom) * 0.5f;
-    if (g_toastError)
+    float radius = h * 0.5f;
+    DropShadow(cv, r, radius, Sf(20), S(8), 160);
+    COLORREF surface = g_toastError ? Mix(T.raised, C_RED, 0.075) : Mix(T.raised, C_WHITE, 0.04);
+    COLORREF outline = g_toastError ? Mix(T.line, C_RED, 0.30) : Mix(T.line, C_WHITE, 0.08);
+    FillRoundRect(cv, r, radius, surface);
+    StrokeRoundRect(cv, r, radius, 1.0f, outline);
+
+    float icy = (r.top + r.bottom) * 0.5f;
+    if (!g_toastError)
     {
-        FillCircle(cv, icx, icy, Sf(10), C_RED);
-        Line(cv, icx, icy - Sf(4.5f), icx, icy + Sf(1), Sf(2), C_WHITE);
-        FillCircle(cv, icx, icy + Sf(4.5f), Sf(1.2f), C_WHITE);
+        float icx = r.left + Sf(26);
+        FillCircle(cv, icx, icy, Sf(10), A);
+        GlyphCheck(cv, icx, icy, Sf(10), A_INK);
+        RECT tr = { r.left + S(44), r.top + S(2), r.right - S(24), r.bottom - S(2) };
+        Text(cv, g_toast, tr, g_fBodySemi, T.text,
+             DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
     else
     {
-        FillCircle(cv, icx, icy, Sf(10), A);
-        GlyphCheck(cv, icx, icy, Sf(10), A_INK);
+        // Error messages have no leading icon, so their visual centre is the
+        // exact centre of the toast rather than the centre of a shifted text area.
+        RECT tr = { r.left + S(18), r.top + S(2), r.right - S(18), r.bottom - S(2) };
+        Text(cv, g_toast, tr, g_fBodySemi, T.text,
+             DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
-    RECT tr = { r.left + S(46), r.top, r.right - S(18), r.bottom };
-    Text(cv, g_toast, tr, g_fBodySemi, T.text, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 }
 
 static RECT SheetRect(int w, int h)
 {
     RECT c;
     GetClientRect(g_hMain, &c);
-    int cx = (c.left + c.right) / 2, cy = (c.top + c.bottom) / 2 + S(10);
+    float p = g_overlayProgress;
+    if (p < 0.0f) p = 0.0f;
+    if (p > 1.0f) p = 1.0f;
+    // Keep every setting control at its final size; only the complete sheet
+    // eases upward a few pixels while its contents fade in.
+    float inv = 1.0f - p;
+    float ease = 1.0f - inv * inv * inv;
     h = std::min(h, (int)(c.bottom - c.top) - S(40));
+    int cx = (c.left + c.right) / 2;
+    int cy = (c.top + c.bottom) / 2 + (int)((1.0f - ease) * S(8));
     RECT r = { cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2 };
     return r;
 }
 
 static void Sheet(Canvas& cv, const RECT& r)
 {
-    DropShadow(cv, r, Sf(18), Sf(40), S(16), 200);
-    FillRoundRect(cv, r, Sf(18), T.card);
-    StrokeRoundRect(cv, r, Sf(18), 1.0f, T.line);
+    DropShadow(cv, r, Sf(16), Sf(34), S(14), 150);
+    FillRoundRect(cv, r, Sf(18), Mix(T.card, C_BLACK, 0.08));
 }
 
 static void PaintSettings(Canvas& cv)
 {
     // Compact variant for short windows (e.g. 800x600 screens): tighter spacing, no descriptions.
     const bool c = g_shortH;
-    const int labelGap = c ? S(22) : S(26), sectionGap = c ? S(12) : S(24);
+    const int labelGap = c ? S(14) : S(19), sectionGap = c ? S(6) : S(12);
     RECT cl;
     GetClientRect(g_hMain, &cl);
-    RECT r = SheetRect(std::min(S(580), (int)(cl.right - cl.left) - S(32)), c ? S(520) : S(690));
+    RECT r = SheetRect(std::min(S(700), (int)(cl.right - cl.left) - S(24)), c ? S(680) : S(940));
     Sheet(cv, r);
     AddHot(r, H_OV_PANEL, 0, false);
-    int pad = c ? S(24) : S(30);
+    int pad = c ? S(24) : S(34);
     int x0 = r.left + pad, x1 = r.right - pad, y = r.top + (c ? S(18) : S(26));
 
     RECT t = { x0, y, x1, y + S(30) };
@@ -3117,16 +3380,16 @@ static void PaintSettings(Canvas& cv)
     if (Hovered(H_OV_CLOSE)) FillRoundRect(cv, close, Sf(9), T.raised);
     GlyphClose(cv, (close.left + close.right) * 0.5f, (close.top + close.bottom) * 0.5f, Sf(11), T.muted, Sf(1.6f));
     AddHot(close, H_OV_CLOSE);
-    y += c ? S(42) : S(52);
+    y += c ? S(36) : S(46);
 
     // accent colour
     SectionLabel(cv, x0, y, x1, L"ACCENT COLOUR");
     y += labelGap;
-    float step = std::min(Sf(46), (x1 - x0) / (float)ACCENT_COUNT);
-    float sr = c ? Sf(13) : Sf(15);
+    float step = (x1 - x0) / 9.0f;
+    float sr = c ? Sf(12) : Sf(14);
     for (int i = 0; i < ACCENT_COUNT; ++i)
     {
-        float cx = x0 + sr + Sf(3) + i * step, cy = y + sr + Sf(3);
+        float cx = x0 + step * (i + 0.5f), cy = y + sr + Sf(3);
         bool sel = g_set.accent == i, h = Hovered(H_SET_ACCENT, i);
         if (sel || h) Ring(cv, cx, cy, sr + Sf(5), Sf(2), sel ? kAccents[i].color : T.line);
         FillCircle(cv, cx, cy, sr, kAccents[i].color);
@@ -3134,36 +3397,74 @@ static void PaintSettings(Canvas& cv)
         RECT hit = { (int)(cx - sr - Sf(6)), (int)(cy - sr - Sf(6)), (int)(cx + sr + Sf(6)), (int)(cy + sr + Sf(6)) };
         AddHot(hit, H_SET_ACCENT, i);
     }
-    y += (int)(2 * sr) + S(6) + sectionGap;
-
-    // background
-    SectionLabel(cv, x0, y, x1, L"BACKGROUND");
-    y += labelGap;
-    int bw = ((x1 - x0) - 3 * S(12)) / 4;
-    int tileH = c ? S(66) : S(84);
-    for (int i = 0; i < THEME_COUNT; ++i)
     {
-        const Palette& p = kThemes[i];
-        RECT b = { x0 + i * (bw + S(12)), y, x0 + i * (bw + S(12)) + bw, y + tileH };
-        bool sel = g_set.theme == i, h = Hovered(H_SET_THEME, i);
-        RECT prev = { b.left, b.top, b.right, b.bottom - S(26) };
-        FillRoundRect(cv, prev, Sf(10), p.base);
-        RECT side = { prev.left, prev.top, prev.left + S(22), prev.bottom };
-        cv.PushClip(side);
-        FillRoundRect(cv, prev, Sf(10), p.side);
-        cv.PopClip();
-        for (int k = 0; k < 3; ++k)
-        {
-            int ch = std::min(S(24), (int)(prev.bottom - prev.top) - S(16));
-            RECT cd = { prev.left + S(30) + k * S(20), prev.top + S(8), prev.left + S(30) + k * S(20) + S(14), prev.top + S(8) + ch };
-            if (cd.right < prev.right - S(4)) FillRoundRect(cv, cd, Sf(3), k == 0 ? A : p.raised);
-        }
-        StrokeRoundRect(cv, prev, Sf(10), sel ? Sf(2) : 1.0f, sel ? A : (h ? T.muted : T.line));
-        RECT lr = { b.left, b.bottom - S(22), b.right, b.bottom };
-        Text(cv, p.name, lr, sel ? g_fSmallSemi : g_fSmall, sel ? T.text : T.muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        AddHot(b, H_SET_THEME, i);
+        bool sel = g_set.accent == ACCENT_COUNT, h = Hovered(H_SET_ACCENT, ACCENT_COUNT);
+        float cx = x0 + step * (ACCENT_COUNT + 0.5f), cy = y + sr + Sf(3);
+        if (sel || h) Ring(cv, cx, cy, sr + Sf(5), Sf(2), sel ? A : T.line);
+        FillCircle(cv, cx, cy, sr, FromDw((DWORD)g_set.customAccent));
+        if (sel) GlyphCheck(cv, cx, cy, Sf(10), A_INK);
+        RECT hit = { (int)(cx - sr - Sf(6)), (int)(cy - sr - Sf(6)), (int)(cx + sr + Sf(6)), (int)(cy + sr + Sf(6)) };
+        AddHot(hit, H_SET_ACCENT, ACCENT_COUNT);
     }
-    y += tileH + sectionGap;
+    y += (int)(2 * sr) + S(5) + (c ? S(8) : S(11));
+
+    // custom hue selector
+    g_accentSlider.left = x0;
+    g_accentSlider.right = x1;
+    g_accentSlider.top = y;
+    g_accentSlider.bottom = y + S(18);
+    int hueWidth = g_accentSlider.right - g_accentSlider.left;
+    float trackCy = (g_accentSlider.top + g_accentSlider.bottom) * 0.5f;
+    float trackRadius = (g_accentSlider.bottom - g_accentSlider.top) * 0.5f;
+    int capInset = (int)(trackRadius + 0.5f);
+    int innerLeft = g_accentSlider.left + capInset;
+    int innerRight = g_accentSlider.right - capInset;
+    const int hueSteps = 180;
+    int innerWidth = innerRight - innerLeft;
+    // Keep square spectrum segments inside the end caps so the outer silhouette
+    // is genuinely pill-shaped rather than being covered by circles afterward.
+    for (int k = 0; k < hueSteps; ++k)
+    {
+        int segLeft = innerLeft + innerWidth * k / hueSteps;
+        int segRight = innerLeft + innerWidth * (k + 1) / hueSteps + 1;
+        RECT hr = { segLeft, g_accentSlider.top, segRight, g_accentSlider.bottom };
+        double hueAt = 360.0 * (segLeft - g_accentSlider.left) / (double)hueWidth;
+        FillSolid(cv, hr, HueColor(hueAt));
+    }
+    FillCircle(cv, (float)innerLeft, trackCy, trackRadius,
+               HueColor(360.0 * capInset / (double)hueWidth));
+    FillCircle(cv, (float)innerRight, trackCy, trackRadius,
+               HueColor(360.0 * (hueWidth - capInset) / (double)hueWidth));
+    COLORREF cc = FromDw((DWORD)g_set.customAccent);
+    double hue = HueFromColor(cc);
+    int markerOffset = (int)((g_accentSlider.right - g_accentSlider.left) * hue / 360.0 + 0.5);
+    int markerX = g_accentSlider.left + ClampI(markerOffset, 0, g_accentSlider.right - g_accentSlider.left - 1);
+    float markerY = (g_accentSlider.top + g_accentSlider.bottom) * 0.5f;
+    FillCircle(cv, (float)markerX, markerY, Sf(10), Mix(T.base, C_BLACK, 0.35));
+    FillCircle(cv, (float)markerX, markerY, Sf(8), C_WHITE);
+    FillCircle(cv, (float)markerX, markerY, Sf(5), cc);
+    RECT hueHit = { x0, y - S(7), x1, y + S(25) };
+    AddHot(hueHit, H_SET_HUE);
+    y += (c ? S(22) : S(29)) + sectionGap;
+
+    SectionLabel(cv, x0, y, x1, L"APPEARANCE");
+    y += labelGap;
+    {
+        RECT seg = { x0, y, x1, y + S(42) };
+        FillRoundRect(cv, seg, Sf(11), T.raised);
+        int half = (seg.right - seg.left - S(8)) / 2;
+        for (int i = 0; i < 2; ++i) {
+            RECT b = { seg.left + S(4) + i * half, seg.top + S(4),
+                       seg.left + S(4) + (i + 1) * half, seg.bottom - S(4) };
+            bool selected = g_set.theme == i, hot = Hovered(H_SET_THEME, i);
+            if (selected) AccentFill(cv, b, Sf(8));
+            else if (hot) FillRoundRect(cv, b, Sf(8), Mix(T.raised, C_WHITE, 0.07));
+            Text(cv, i == 0 ? L"Midnight" : L"Light", b, g_fBodySemi,
+                 selected ? A_INK : T.text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            AddHot(b, H_SET_THEME, i);
+        }
+    }
+    y += S(42) + sectionGap;
 
     // cover size  |  details panel  (side by side)
     int halfW = ((x1 - x0) - S(16)) / 2;
@@ -3180,7 +3481,7 @@ static void PaintSettings(Canvas& cv)
             RECT b = { seg.left + S(4) + i * segW, seg.top + S(4), seg.left + S(4) + (i + 1) * segW, seg.bottom - S(4) };
             int hotId = part == 0 ? H_SET_SIZE : H_SET_PANEL;
             bool sel = (part == 0 ? g_set.coverSize : g_set.panelMode) == i, h = Hovered(hotId, i);
-            if (sel) FillRoundRect(cv, b, Sf(8), A);
+            if (sel) AccentFill(cv, b, Sf(8));
             else if (h) FillRoundRect(cv, b, Sf(8), Mix(T.raised, C_WHITE, 0.06));
             Text(cv, part == 0 ? kCoverSizeNames[i] : kPanelModeNames[i], b, g_fSmallSemi,
                  sel ? A_INK : (h ? T.text : T.muted), DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
@@ -3192,13 +3493,13 @@ static void PaintSettings(Canvas& cv)
     // toggles
     SectionLabel(cv, x0, y, x1, L"BEHAVIOUR");
     y += c ? S(14) : S(18);
-    int rowH = c ? S(34) : S(56);
+    int rowH = c ? S(25) : S(46);
     const wchar_t* names[4] = { L"Show titles under covers", L"Minimize while playing", L"Confirm before removing", L"Show search bar" };
-    const wchar_t* descs[4] = { L"Name and last-played time below each cover",
-                                L"Tuck the launcher away when a game starts and bring it back after",
-                                L"Ask before a game is removed from your library",
-                                L"Search box in the title bar (Ctrl+F works either way)" };
-    bool vals[4] = { g_set.showTitles, g_set.minimizeOnPlay, g_set.confirmRemove, g_set.showSearch };
+    const wchar_t* descs[4] = { L"Display each game's title and last-played date beneath its cover",
+                                L"Minimise Mitto when a game launches and restore it when the game closes",
+                                L"Request confirmation before removing a game from your library",
+                                L"Display the title-bar search field. Ctrl+F remains available when hidden" };
+    bool vals[4] = { BehaviourToggleValue(0), BehaviourToggleValue(1), BehaviourToggleValue(2), BehaviourToggleValue(3) };
     for (int i = 0; i < 4; ++i)
     {
         RECT row = { x0 - S(10), y, x1 + S(10), y + rowH };
@@ -3217,16 +3518,16 @@ static void PaintSettings(Canvas& cv)
             Text(cv, descs[i], dr, g_fSmall, T.muted, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         }
         RECT tg = { x1 - S(44), y + (rowH - S(22)) / 2, x1, y + (rowH - S(22)) / 2 + S(22) };
-        Toggle(cv, tg, vals[i], h);
+        Toggle(cv, tg, vals[i], h, i);
         AddHot(row, H_SET_TOGGLE, i);
-        y += rowH + S(2);
+        y += rowH + (c ? 0 : S(2));
     }
 
     // footer
-    int fb = c ? S(18) : S(26), fh = c ? S(36) : S(38);
+    int fb = c ? S(12) : S(24), fh = c ? S(34) : S(40);
     RECT reset = { x0 - S(10), r.bottom - fb - fh, x0 + S(150), r.bottom - fb };
     Button(cv, reset, L"Reset to defaults", BS_GHOST, H_SET_RESET, 0, g_fSmallSemi);
-    RECT done = { x1 - S(110), reset.top, x1, reset.bottom };
+    RECT done = { x1 - S(120), reset.top, x1, reset.bottom };
     Button(cv, done, L"Done", BS_ACCENT, H_SET_DONE);
 }
 
@@ -3243,7 +3544,7 @@ static void PaintConfirm(Canvas& cv)
     RECT t = { x0 + S(54), r.top + S(30), x1, r.top + S(58) };
     Text(cv, L"Remove \"" + g->name + L"\"?", t, g_fH2, T.text, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     RECT d = { x0 + S(54), r.top + S(60), x1, r.top + S(120) };
-    Text(cv, L"It will be removed from your library. The game itself stays installed - nothing is deleted from disk.",
+    Text(cv, L"This removes the entry from your Mitto library only. The game and its files will remain installed.",
          d, g_fSmall, T.muted, DT_LEFT | DT_WORDBREAK);
     RECT ok = { x1 - S(110), r.bottom - S(24) - S(40), x1, r.bottom - S(24) };
     RECT cancel = { ok.left - S(10) - S(100), ok.top, ok.left - S(10), ok.bottom };
@@ -3261,14 +3562,106 @@ static void PaintScene(Canvas& cv)
     PaintPanel(cv);
     PaintToast(cv);
     PaintTip(cv);
-    if (g_overlay != OV_NONE)
+    if (g_themeFade > 0) {
+        RECT all; GetClientRect(g_hMain, &all);
+        Shade(cv, all, g_set.theme == 0 ? C_WHITE : C_BLACK, g_themeFade / 5);
+    }
+    if (g_modalShade)
     {
         RECT all;
         GetClientRect(g_hMain, &all);
-        Shade(cv, all, C_BLACK, 150);
+        Shade(cv, all, C_BLACK, 118);
+    }
+    if (g_overlay == OV_SETTINGS)
+    {
+        // Keep the launcher as the real backdrop. Shade it first, then draw
+        // only the floating Settings sheet above it; do not composite a
+        // full-window settings frame over the launcher.
+        RECT all;
+        GetClientRect(g_hMain, &all);
+        float overlayInv = 1.0f - g_overlayProgress;
+        float overlayEase = 1.0f - overlayInv * overlayInv * overlayInv;
+        // Dim the launcher immediately, just like Add Game. Only the sheet
+        // itself needs animation; fading the whole backdrop forces full-window
+        // repainting on every animation tick.
+        Shade(cv, all, C_BLACK, 118);
+        g_hots.clear();
+        g_tipText.clear();
         AddHot(all, H_OV_BG, 0, false);
-        if (g_overlay == OV_SETTINGS) PaintSettings(cv);
-        else PaintConfirm(cv);
+
+        // Render the Settings sheet on every frame, exactly like the
+        // Add/Edit panel. The entrance uses the same time-based fade/pop;
+        // no retained bitmap cache or stale control image is involved.
+        RECT client;
+        GetClientRect(g_hMain, &client);
+        const bool compact = g_shortH;
+        int sheetW = std::min(S(700), (int)(client.right - client.left) - S(24));
+        int sheetH = compact ? S(680) : S(940);
+        RECT panel = SheetRect(sheetW, sheetH);
+        RECT paintRect = {
+            std::max<LONG>(client.left, (LONG)panel.left - (LONG)S(56)),
+            std::max<LONG>(client.top, (LONG)panel.top - (LONG)S(56)),
+            std::min<LONG>(client.right, (LONG)panel.right + (LONG)S(56)),
+            std::min<LONG>(client.bottom, (LONG)panel.bottom + (LONG)S(56))
+        };
+        Canvas sheet(NULL, paintRect, 0, 0);
+        if (cv.px && sheet.px)
+        {
+            RECT overlap = {
+                std::max<LONG>(paintRect.left, (LONG)cv.ox),
+                std::max<LONG>(paintRect.top, (LONG)cv.oy),
+                std::min<LONG>(paintRect.right, (LONG)cv.ox + (LONG)cv.w),
+                std::min<LONG>(paintRect.bottom, (LONG)cv.oy + (LONG)cv.h)
+            };
+            if (overlap.right > overlap.left && overlap.bottom > overlap.top)
+            {
+                for (int y = overlap.top; y < overlap.bottom; ++y)
+                {
+                    DWORD* dst = sheet.px + (size_t)(y - sheet.oy) * sheet.w + (overlap.left - sheet.ox);
+                    DWORD* src = cv.px + (size_t)(y - cv.oy) * cv.w + (overlap.left - cv.ox);
+                    memcpy(dst, src, (size_t)(overlap.right - overlap.left) * sizeof(DWORD));
+                }
+            }
+            PaintSettings(sheet);
+            int alpha = (int)(255.0f * overlayEase + 0.5f);
+            const unsigned invAlpha = 255u - (unsigned)alpha;
+            RECT blend = {
+                std::max<LONG>(paintRect.left, (LONG)cv.ox),
+                std::max<LONG>(paintRect.top, (LONG)cv.oy),
+                std::min<LONG>(paintRect.right, (LONG)cv.ox + (LONG)cv.w),
+                std::min<LONG>(paintRect.bottom, (LONG)cv.oy + (LONG)cv.h)
+            };
+            if (!BlendCanvases(cv, blend.left, blend.top,
+                               blend.right - blend.left, blend.bottom - blend.top,
+                               sheet, blend.left, blend.top, (BYTE)alpha))
+            {
+                for (int y = blend.top; y < blend.bottom; ++y)
+                {
+                    DWORD* dst = cv.px + (size_t)(y - cv.oy) * cv.w + (blend.left - cv.ox);
+                    DWORD* src = sheet.px + (size_t)(y - sheet.oy) * sheet.w + (blend.left - sheet.ox);
+                    for (int x = blend.left; x < blend.right; ++x, ++src, ++dst)
+                    {
+                        unsigned rb = (((*src & 0x00FF00FFu) * (unsigned)alpha) +
+                                       ((*dst & 0x00FF00FFu) * invAlpha)) >> 8;
+                        unsigned g = (((*src & 0x0000FF00u) * (unsigned)alpha) +
+                                      ((*dst & 0x0000FF00u) * invAlpha)) >> 8;
+                        *dst = (rb & 0x00FF00FFu) | (g & 0x0000FF00u);
+                    }
+                }
+            }
+        }
+    }
+    else if (g_overlay == OV_EDIT)
+    {
+        PaintEditOverlay(cv);
+    }
+    else if (g_overlay != OV_NONE)
+    {
+        RECT all;
+        GetClientRect(g_hMain, &all);
+        Shade(cv, all, C_BLACK, (int)(150.0f * g_overlayProgress));
+        AddHot(all, H_OV_BG, 0, false);
+        PaintConfirm(cv);
     }
 }
 
@@ -3293,10 +3686,14 @@ enum { ID_NAME = 200, ID_EXE, ID_ARGS, ID_DIR, ID_GENRE, ID_DEV, ID_NOTES };
 
 struct EditDlgState
 {
+    Game working;
     Game* game;
+    unsigned originalUid;
+    int x, y;
     Game  preview;           // copy used to render the live cover preview
-    bool  isNew, ok, done, missingConfirmed, compact;
-    int   width, height, hover, press;
+    bool  isNew, ok, done, missingConfirmed, compact, animating;
+    int   width, height, hover, press, animX, animY, animStartY;
+    DWORD animStartTick;
     HWND  hName, hExe, hArgs, hDir, hGenre, hDev, hNotes;
     std::vector<DlgField> fields;
     std::vector<DlgBtn> buttons;
@@ -3305,8 +3702,9 @@ struct EditDlgState
     bool  coverCleared;
     std::wstring error;
 
-    EditDlgState() : game(NULL), isNew(false), ok(false), done(false), missingConfirmed(false), compact(false), width(0), height(0),
-                     hover(0), press(0), hName(NULL), hExe(NULL), hArgs(NULL), hDir(NULL), hGenre(NULL),
+    EditDlgState() : game(&working), originalUid(0), x(0), y(0), isNew(false), ok(false), done(false), missingConfirmed(false), compact(false), animating(false),
+                     width(0), height(0), hover(0), press(0), animX(0), animY(0), animStartY(0), animStartTick(0),
+                     hName(NULL), hExe(NULL), hArgs(NULL), hDir(NULL), hGenre(NULL),
                      hDev(NULL), hNotes(NULL), coverCleared(false)
     {
         SetRectEmpty(&coverRc);
@@ -3317,7 +3715,10 @@ struct EditDlgState
 
 static HWND MakeEdit(HWND parent, int id, DWORD style)
 {
-    HWND e = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | style,
+    // Keep the EDIT hidden until the overlay has assigned its final
+    // position. Showing it at the temporary 10x10 creation rectangle causes
+    // Windows to retain an initial stale paint when the control is moved.
+    HWND e = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_TABSTOP | style,
                              0, 0, 10, 10, parent, (HMENU)(INT_PTR)id, g_hInst, NULL);
     SendMessageW(e, WM_SETFONT, (WPARAM)g_fBody, TRUE);
     SendMessageW(e, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(1, 1));
@@ -3342,7 +3743,12 @@ static HWND AddDlgField(HWND h, EditDlgState* st, const wchar_t* label, bool req
     else
     {
         f.edit = MakeEdit(h, id, ES_AUTOHSCROLL);
-        MoveWindow(f.edit, x + S(12), f.box.top + (boxH - g_bodyFontH) / 2, w - S(24), g_bodyFontH, FALSE);
+        // Let the native edit control occupy the full inset area of the
+        // custom-drawn field. A font-height-only child leaves a narrow,
+        // visibly rectangular paint strip behind the text on some Windows
+        // themes/DPI settings.
+        MoveWindow(f.edit, x + S(12), f.box.top + (boxH - g_bodyFontH) / 2,
+                   w - S(24), g_bodyFontH, FALSE);
     }
     st->fields.push_back(f);
     return f.edit;
@@ -3367,7 +3773,7 @@ static void BuildEditDlg(HWND h, EditDlgState* st)
     const int fx = pad + coverW + (c ? S(22) : S(30)), fw = W - fx - pad, half = (fw - S(16)) / 2;
     const int boxH = c ? S(36) : S(40), browseW = S(92), gap = S(10);
     const int rowPlain = S(24) + boxH + (c ? S(12) : S(18)), rowHelp = c ? rowPlain : rowPlain + S(22);
-    const int notesH = c ? S(64) : S(92), footerH = c ? S(64) : S(76);
+    const int notesH = c ? S(64) : S(92), footerH = c ? S(96) : S(104);
     int top = c ? S(64) : S(76);
 
     SetRect(&st->coverRc, pad, top, pad + coverW, top + coverH);
@@ -3378,12 +3784,12 @@ static void BuildEditDlg(HWND h, EditDlgState* st)
     int y = top;
     st->hName = AddDlgField(h, st, L"Name", true, NULL, fx, y, fw, boxH, ID_NAME, false);
     y += rowPlain;
-    st->hExe = AddDlgField(h, st, L"Executable", true, c ? NULL : L"The program that starts the game: an .exe, .bat or a steam:// link",
+    st->hExe = AddDlgField(h, st, L"Executable", true, c ? NULL : L"The file or link used to launch the game (.exe, .bat or steam://)",
                            fx, y, fw - browseW - gap, boxH, ID_EXE, false);
     AddDlgBtn(st, DB_BROWSE_EXE, fx + fw - browseW, y + S(24), browseW, boxH, L"Browse", BS_SOFT);
     y += rowHelp;
     st->hArgs = AddDlgField(h, st, L"Launch arguments", false, c ? NULL : L"Optional, e.g. -windowed", fx, y, half, boxH, ID_ARGS, false);
-    st->hDir = AddDlgField(h, st, c ? L"Start in (optional)" : L"Start in", false, c ? NULL : L"Optional, defaults to the exe's folder",
+    st->hDir = AddDlgField(h, st, c ? L"Start in (optional)" : L"Start in", false, c ? NULL : L"Optional. Defaults to the executable's directory.",
                            fx + half + S(16), y, half - browseW - gap, boxH, ID_DIR, false);
     AddDlgBtn(st, DB_BROWSE_DIR, fx + fw - browseW, y + S(24), browseW, boxH, L"Browse", BS_SOFT);
     y += rowHelp;
@@ -3395,7 +3801,7 @@ static void BuildEditDlg(HWND h, EditDlgState* st)
     y = std::max(y, (int)st->captionRc.bottom + S(100));
 
     SetRect(&st->footer, 0, y, W, y + footerH);
-    int by = y + (footerH - S(40)) / 2;
+    int by = y + footerH - S(48);
     AddDlgBtn(st, DB_SAVE, W - pad - S(140), by, S(140), S(40), st->isNew ? L"Add to library" : L"Save changes", BS_ACCENT);
     AddDlgBtn(st, DB_CANCEL, W - pad - S(140) - S(10) - S(100), by, S(100), S(40), L"Cancel", BS_SOFT);
     AddDlgBtn(st, DB_CLOSE, W - S(52), S(18), S(34), S(34), L"", BS_GHOST);
@@ -3416,7 +3822,9 @@ static void BuildEditDlg(HWND h, EditDlgState* st)
 static void PaintEditDlg(HWND h, EditDlgState* st, Canvas& cv)
 {
     RECT all = { 0, 0, st->width, st->height };
-    FillSolid(cv, all, T.card);
+    DropShadow(cv, all, Sf(16), Sf(34), S(14), 150);
+    FillRoundRect(cv, all, Sf(18), T.card);
+    StrokeRoundRect(cv, all, Sf(18), 1.0f, T.line);
     const int pad = S(28);
     RECT t = { pad, S(20), st->width - S(80), S(56) };
     Text(cv, st->isNew ? L"Add a game" : L"Edit game", t, g_fH1, T.text, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
@@ -3469,8 +3877,12 @@ static void PaintEditDlg(HWND h, EditDlgState* st, Canvas& cv)
     HLine(cv, st->footer.left, st->footer.right, st->footer.top, T.line);
     if (!st->error.empty())
     {
-        RECT er = { pad, st->footer.top, st->width - S(300), st->footer.bottom };
-        Text(cv, st->error, er, g_fSmallSemi, st->missingConfirmed ? C_GOLD : C_RED, DT_LEFT | DT_VCENTER | DT_WORDBREAK);
+        // Give the validation message its own full-width row above the buttons.
+        // This keeps it centred in the dialog rather than in the leftover space
+        // to the left of Cancel and Save.
+        RECT er = { pad, st->footer.top + S(5), st->width - pad, st->footer.top + S(40) };
+        Text(cv, st->error, er, g_fSmallSemi, st->missingConfirmed ? C_GOLD : C_RED,
+             DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
 
     bool hasCustom = !st->pendingCover.empty() || (kind == COVER_CUSTOM);
@@ -3483,7 +3895,13 @@ static void PaintEditDlg(HWND h, EditDlgState* st, Canvas& cv)
         if (b.style == BS_ACCENT) { fill = prs ? Mix(A, C_BLACK, 0.2) : hov ? Mix(A, C_WHITE, 0.12) : A; text = A_INK; }
         else if (b.style == BS_SOFT) { fill = prs ? Mix(T.raised, C_BLACK, 0.15) : hov ? Mix(T.raised, C_WHITE, 0.07) : T.raised; }
         else { if (hov) fill = T.raised; text = !enabled ? T.faint : hov ? T.text : T.muted; }
-        if (fill != 0xFFFFFFFF) FillRoundRect(cv, b.r, Sf(10), fill);
+        if (fill != 0xFFFFFFFF) if (b.style == BS_ACCENT && enabled)
+        {
+            COLORREF top = Mix(A, C_WHITE, prs ? 0.18 : (hov ? 0.34 : 0.25));
+            COLORREF bottom = Mix(A, C_BLACK, prs ? 0.30 : (hov ? 0.14 : 0.22));
+            FillRoundRect(cv, b.r, Sf(10), top, 255, bottom, 2);
+        }
+        else if (fill != 0xFFFFFFFF) FillRoundRect(cv, b.r, Sf(10), fill);
         if (b.id == DB_CLOSE)
             GlyphClose(cv, (b.r.left + b.r.right) * 0.5f, (b.r.top + b.r.bottom) * 0.5f, Sf(11), hov ? T.text : T.muted, Sf(1.6f));
         else
@@ -3505,7 +3923,7 @@ static void DlgSetCover(HWND h, EditDlgState* st, const std::wstring& path)
     Bitmap32 test;
     if (!LoadImageCover(path, 20, 30, test))
     {
-        st->error = L"That image couldn't be opened. Try a JPG, PNG or BMP.";
+        st->error = L"The image could not be opened. Choose a JPG, PNG or BMP file.";
         InvalidateRect(h, NULL, FALSE);
         return;
     }
@@ -3527,7 +3945,7 @@ static bool PickImage(HWND owner, std::wstring& path)
     ofn.lpstrFilter = L"Images (*.jpg;*.jpeg;*.png;*.bmp;*.gif)\0*.jpg;*.jpeg;*.png;*.bmp;*.gif\0All files (*.*)\0*.*\0\0";
     ofn.lpstrFile = buf;
     ofn.nMaxFile = MAX_PATH * 4;
-    ofn.lpstrTitle = L"Choose a cover image (portrait images look best)";
+    ofn.lpstrTitle = L"Select cover artwork (portrait images are recommended)";
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_EXPLORER;
     if (!GetOpenFileNameW(&ofn)) return false;
     path = buf;
@@ -3559,7 +3977,7 @@ static bool BrowseForFolder(HWND owner, std::wstring& path)
     BROWSEINFOW bi;
     ZeroMemory(&bi, sizeof(bi));
     bi.hwndOwner = owner;
-    bi.lpszTitle = L"Choose the folder the game should start in:";
+    bi.lpszTitle = L"Select the working directory for this game:";
     bi.ulFlags = BIF_RETURNONLYFSDIRS;
     LPITEMIDLIST pidl = SHBrowseForFolderW(&bi);
     if (!pidl) return false;
@@ -3598,8 +4016,8 @@ static bool AcceptEditDlg(HWND h, EditDlgState* st)
     if (name.empty()) name = StemOf(exe);
     if (!st->missingConfirmed && ((!IsUri(exe) && !FileExists(exe)) || (!dir.empty() && !DirExists(dir))))
     {
-        st->error = (!IsUri(exe) && !FileExists(exe)) ? L"That executable doesn't exist right now. Press Save again to keep it anyway."
-                                                      : L"The \"Start in\" folder doesn't exist. Press Save again to keep it anyway.";
+        st->error = (!IsUri(exe) && !FileExists(exe)) ? L"The selected executable could not be found. Select Save again to keep this path."
+                                                      : L"The selected working directory could not be found. Select Save again to keep this path.";
         st->missingConfirmed = true;
         InvalidateRect(h, NULL, FALSE);
         return false;
@@ -3670,211 +4088,218 @@ static void DlgCommand(HWND h, EditDlgState* st, int id)
         InvalidateRect(h, NULL, FALSE);
         break;
     case DB_SAVE:
-        if (AcceptEditDlg(h, st)) { st->ok = true; st->done = true; }
+        if (AcceptEditDlg(h, st)) { st->ok = true; CloseEditOverlay(true); }
         break;
     case DB_CANCEL:
     case DB_CLOSE:
-        st->done = true;
+        CloseEditOverlay(false);
         break;
     }
 }
 
-static LRESULT CALLBACK EditDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+static void PositionEditOverlay()
 {
-    EditDlgState* st = (EditDlgState*)GetWindowLongPtrW(h, GWLP_USERDATA);
-    switch (msg)
+    if (!g_editDlg || !g_hMain) return;
+    EditDlgState* st = g_editDlg;
+    RECT rc;
+    GetClientRect(g_hMain, &rc);
+    st->x = (rc.right - st->width) / 2;
+    int finalY = (rc.bottom - st->height) / 2;
+    if (st->x < S(12)) st->x = S(12);
+    if (finalY < S(12)) finalY = S(12);
+    // Settings keeps its sheet stationary and fades it in. Do the same
+    // here: moving this panel while invalidating only its current bounds leaves
+    // the previous frame exposed underneath, producing visible trails/flicker.
+    st->y = finalY;
+    for (size_t i = 0; i < st->fields.size(); ++i)
     {
-    case WM_NCCREATE:
-        SetWindowLongPtrW(h, GWLP_USERDATA, (LONG_PTR)((CREATESTRUCTW*)lp)->lpCreateParams);
-        break;
-    case WM_CREATE:
-        BuildEditDlg(h, (EditDlgState*)((CREATESTRUCTW*)lp)->lpCreateParams);
-        StyleBorderless(h);
-        DragAcceptFiles(h, TRUE);
-        return 0;
-    case WM_NCCALCSIZE:
-        if (wp) return 0;
-        break;
-    case WM_NCACTIVATE:
-        return DefWindowProcW(h, msg, wp, -1);
-    case WM_NCHITTEST:
-    {
-        POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
-        ScreenToClient(h, &p);
-        if (st && p.y < S(64) && !DlgButtonAt(st, p)) return HTCAPTION;
-        return HTCLIENT;
+        DlgField& f = st->fields[i];
+        int editX = st->x + f.box.left + S(12);
+        int editY = st->y + f.box.top + (f.edit == st->hNotes ? S(10) : S(5));
+        int editW = (f.box.right - f.box.left) - S(24);
+        int editH = f.edit == st->hNotes ? (f.box.bottom - f.box.top) - S(20)
+                                         : (f.box.bottom - f.box.top) - S(10);
+        // Repaint the native EDIT immediately whenever its animated position
+        // changes. Moving it with repaint disabled leaves stale pixels from its
+        // previous location until focus or typing causes another paint.
+        // Give EDIT enough vertical room for its complete font metrics and
+        // native internal leading; a font-height-sized window clips its erase
+        // and text bands on some Windows builds.
+        if (f.edit != st->hNotes)
+            editH = (f.box.bottom - f.box.top) - S(10);
+        MoveWindow(f.edit, editX, editY, editW, editH, TRUE);
     }
-    case WM_ERASEBKGND:
+}
+
+static void PaintEditOverlay(Canvas& cv)
+{
+    if (!g_editDlg) return;
+    EditDlgState* st = g_editDlg;
+    RECT all = { cv.ox, cv.oy, cv.ox + cv.w, cv.oy + cv.h };
+    Shade(cv, all, C_BLACK, 118);
+    const int margin = S(56);
+    RECT local = { -margin, -margin, st->width + margin, st->height + margin };
+    Canvas sheet(NULL, local, st->x - margin, st->y - margin);
+    if (!sheet.px || !cv.px) return;
+    // Seed the off-screen sheet with the already-dimmed launcher pixels so
+    // rounded corners and the shadow blend cleanly into the real backdrop.
+    RECT sheetScreen = { st->x - margin, st->y - margin,
+                         st->x + st->width + margin, st->y + st->height + margin };
+    RECT overlap = {
+        std::max<LONG>(sheetScreen.left, (LONG)cv.ox),
+        std::max<LONG>(sheetScreen.top, (LONG)cv.oy),
+        std::min<LONG>(sheetScreen.right, (LONG)cv.ox + (LONG)cv.w),
+        std::min<LONG>(sheetScreen.bottom, (LONG)cv.oy + (LONG)cv.h)
+    };
+    if (overlap.right > overlap.left && overlap.bottom > overlap.top)
+    {
+        for (int y = overlap.top; y < overlap.bottom; ++y)
+        {
+            DWORD* dst = sheet.px + (size_t)(y - sheetScreen.top) * sheet.w + (overlap.left - sheetScreen.left);
+            DWORD* src = cv.px + (size_t)(y - cv.oy) * cv.w + (overlap.left - cv.ox);
+            memcpy(dst, src, (size_t)(overlap.right - overlap.left) * sizeof(DWORD));
+        }
+    }
+    PaintEditDlg(g_hMain, st, sheet);
+    RECT dst = {
+        std::max<LONG>(sheetScreen.left, (LONG)cv.ox),
+        std::max<LONG>(sheetScreen.top, (LONG)cv.oy),
+        std::min<LONG>(sheetScreen.right, (LONG)cv.ox + (LONG)cv.w),
+        std::min<LONG>(sheetScreen.bottom, (LONG)cv.oy + (LONG)cv.h)
+    };
+    if (dst.right <= dst.left || dst.bottom <= dst.top) return;
+    float t = g_overlayProgress;
+    float inv = 1.0f - t;
+    float ease = 1.0f - inv * inv * inv;
+    int alpha = (int)(255.0f * ease + 0.5f);
+    unsigned invAlpha = 255u - (unsigned)alpha;
+    if (!BlendCanvases(cv, dst.left, dst.top, dst.right - dst.left, dst.bottom - dst.top,
+                       sheet, dst.left - st->x, dst.top - st->y, (BYTE)alpha))
+    {
+        for (int y = dst.top; y < dst.bottom; ++y)
+        {
+            DWORD* src = sheet.px + (size_t)(y - sheetScreen.top) * sheet.w + (dst.left - sheetScreen.left);
+            DWORD* out = cv.px + (size_t)(y - cv.oy) * cv.w + (dst.left - cv.ox);
+            for (int x = dst.left; x < dst.right; ++x, ++src, ++out)
+            {
+                unsigned rb = (((*src & 0x00FF00FFu) * (unsigned)alpha) +
+                               ((*out & 0x00FF00FFu) * invAlpha)) >> 8;
+                unsigned gg = (((*src & 0x0000FF00u) * (unsigned)alpha) +
+                               ((*out & 0x0000FF00u) * invAlpha)) >> 8;
+                *out = (rb & 0x00FF00FFu) | (gg & 0x0000FF00u);
+            }
+        }
+    }
+}
+
+static void CloseEditOverlay(bool save)
+{
+    if (!g_editDlg) return;
+    EditDlgState* st = g_editDlg;
+    KillTimer(g_hMain, 5);
+    if (save && st->ok)
+    {
+        if (st->isNew)
+        {
+            st->working.uid = g_nextUid++;
+            st->working.added = Now();
+            g_games.push_back(st->working);
+            SaveGames();
+            SetWindowTextW(g_hSearch, L"");
+            if (!InFilter(st->working, g_set.filter)) g_set.filter = F_ALL;
+            RebuildView();
+            Select(st->working.uid);
+            ShowToast(L"Added " + st->working.name + L" to your library", false);
+        }
+        else
+        {
+            Game* original = GameByUid(st->originalUid);
+            if (original)
+            {
+                PurgeIcons(*original);
+                *original = st->working;
+                PurgeCovers(st->originalUid);
+                SaveGames();
+                RebuildView();
+                ShowToast(L"Changes saved", false);
+            }
+        }
+    }
+    for (size_t i = 0; i < st->fields.size(); ++i)
+        if (st->fields[i].edit) DestroyWindow(st->fields[i].edit);
+    PurgeCovers(st->preview.uid);
+    delete st;
+    g_editDlg = NULL;
+    g_overlay = OV_NONE;
+    g_overlayProgress = 1.0f;
+    UpdateSearchVisibility();
+    Repaint();
+}
+
+static LRESULT CALLBACK EditControlSubProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    // Native EDIT controls can leave themed/transparent erase bands behind
+    // when hosted over the alpha-composited custom dialog. Paint their entire
+    // client area ourselves with the exact field colour before every text paint.
+    if (msg == WM_ERASEBKGND)
+    {
+        HDC dc = (HDC)wp;
+        RECT rc;
+        GetClientRect(h, &rc);
+        FillRect(dc, &rc, g_brBase ? g_brBase : (HBRUSH)GetStockObject(BLACK_BRUSH));
         return 1;
-    case WM_PAINT:
-        if (st)
-        {
-            PAINTSTRUCT ps;
-            HDC hdc = BeginPaint(h, &ps);
-            {
-                Canvas cv(hdc, ps.rcPaint, ps.rcPaint.left, ps.rcPaint.top);
-                PaintEditDlg(h, st, cv);
-            }
-            EndPaint(h, &ps);
-            return 0;
-        }
-        break;
-    case WM_CTLCOLOREDIT:
-        SetTextColor((HDC)wp, T.text);
-        SetBkColor((HDC)wp, T.base);
-        return (LRESULT)g_brBase;
-    case WM_MOUSEMOVE:
-        if (st)
-        {
-            POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
-            int hv = DlgButtonAt(st, p);
-            if (hv != st->hover) { st->hover = hv; InvalidateRect(h, NULL, FALSE); }
-            TRACKMOUSEEVENT t = { sizeof(t), TME_LEAVE, h, 0 };
-            TrackMouseEvent(&t);
-        }
-        return 0;
-    case WM_MOUSELEAVE:
-        if (st && st->hover) { st->hover = 0; InvalidateRect(h, NULL, FALSE); }
-        return 0;
-    case WM_SETCURSOR:
-        if (st && LOWORD(lp) == HTCLIENT)
-        {
-            POINT p;
-            GetCursorPos(&p);
-            ScreenToClient(h, &p);
-            if (DlgButtonAt(st, p)) { SetCursor(LoadCursor(NULL, IDC_HAND)); return TRUE; }
-        }
-        break;
-    case WM_LBUTTONDOWN:
-        if (st)
-        {
-            POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
-            st->press = DlgButtonAt(st, p);
-            if (st->press) { SetCapture(h); InvalidateRect(h, NULL, FALSE); }
-            for (size_t i = 0; i < st->fields.size(); ++i)
-                if (PtInRect(&st->fields[i].box, p)) { SetFocus(st->fields[i].edit); break; }
-        }
-        return 0;
-    case WM_LBUTTONUP:
-        if (st && st->press)
-        {
-            POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
-            int id = st->press;
-            st->press = 0;
-            ReleaseCapture();
-            InvalidateRect(h, NULL, FALSE);
-            if (DlgButtonAt(st, p) == id)
-            {
-                bool hasCustom = !st->pendingCover.empty();
-                int kind = COVER_AUTO;
-                FindCoverSource(st->preview, kind);
-                if (id != DB_COVER_AUTO || hasCustom || kind == COVER_CUSTOM) DlgCommand(h, st, id);
-            }
-        }
-        return 0;
-    case WM_DROPFILES:
-        if (st)
-        {
-            HDROP drop = (HDROP)wp;
-            wchar_t buf[MAX_PATH * 4];
-            if (DragQueryFileW(drop, 0, buf, MAX_PATH * 4))
-            {
-                std::wstring f = buf;
-                if (IsImageFile(f)) DlgSetCover(h, st, f);
-                else if (FileExists(f))
-                {
-                    SetWindowTextW(st->hExe, f.c_str());
-                    if (Trim(GetText(st->hName)).empty()) SetWindowTextW(st->hName, StemOf(f).c_str());
-                    DlgSyncPreview(st);
-                    InvalidateRect(h, NULL, FALSE);
-                }
-            }
-            DragFinish(drop);
-        }
-        return 0;
-    case WM_TIMER:
-        if (st && wp == 1)
-        {
-            KillTimer(h, 1);
-            DlgSyncPreview(st);
-            InvalidateRect(h, NULL, FALSE);
-        }
-        return 0;
-    case WM_COMMAND:
-        if (!st) break;
-        if (HIWORD(wp) == EN_SETFOCUS || HIWORD(wp) == EN_KILLFOCUS)
-        {
-            InvalidateRect(h, NULL, FALSE);
-            return 0;
-        }
-        if (HIWORD(wp) == EN_CHANGE)
-        {
-            int id = LOWORD(wp);
-            if (id == ID_EXE || id == ID_DIR) st->missingConfirmed = false;
-            if (!st->error.empty() && id == ID_EXE) { st->error.clear(); InvalidateRect(h, NULL, FALSE); }
-            if (id == ID_NAME || id == ID_EXE || id == ID_GENRE || id == ID_DEV) SetTimer(h, 1, 350, NULL);
-            return 0;
-        }
-        if (LOWORD(wp) == IDOK) { DlgCommand(h, st, DB_SAVE); return 0; }
-        if (LOWORD(wp) == IDCANCEL) { st->done = true; return 0; }
-        break;
-    case WM_CLOSE:
-        if (st) st->done = true;
-        return 0;
     }
-    return DefWindowProcW(h, msg, wp, lp);
+    if (msg == WM_KEYDOWN && g_editDlg)
+    {
+        int id = GetDlgCtrlID(h);
+        if (wp == VK_ESCAPE) { CloseEditOverlay(false); return 0; }
+        if (wp == VK_RETURN && id != ID_NOTES)
+        {
+            DlgCommand(g_hMain, g_editDlg, DB_SAVE);
+            return 0;
+        }
+    }
+    return CallWindowProcW(g_oldDlgEditProc, h, msg, wp, lp);
 }
 
-static bool EditGameDialog(HWND owner, Game& game, bool isNew)
+static void StartEditOverlay(const Game& source, bool isNew)
 {
-    EditDlgState st;
-    st.game = &game;
-    st.isNew = isNew;
-    st.preview = game;
-    st.preview.uid = g_nextUid++;
-
-    RECT orc, work;
-    GetWindowRect(owner, &orc);
-    MONITORINFO mi;
-    mi.cbSize = sizeof(mi);
-    if (GetMonitorInfoW(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST), &mi)) work = mi.rcWork;
-    else SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-    st.compact = (work.bottom - work.top) < S(740) || (work.right - work.left) < S(880);
-
-    DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
-    HWND dlg = CreateWindowExW(0, L"GameLauncherEditDlg", isNew ? L"Add a game" : L"Edit game",
-                               style, 0, 0, 100, 100, owner, NULL, g_hInst, &st);
-    if (!dlg) return false;
-    int w = st.width, h = st.height;
-    int x = orc.left + ((orc.right - orc.left) - w) / 2, y = orc.top + ((orc.bottom - orc.top) - h) / 2;
-    if (x + w > work.right) x = work.right - w;
-    if (y + h > work.bottom) y = work.bottom - h;
-    if (x < work.left) x = work.left;
-    if (y < work.top) y = work.top;
-    SetWindowPos(dlg, NULL, x, y, w, h, SWP_NOZORDER | SWP_FRAMECHANGED);
-
-    EnableWindow(owner, FALSE);
-    ShowWindow(dlg, SW_SHOW);
-    SetFocus(isNew && game.exe.empty() ? st.hExe : st.hName);
-
-    MSG m;
-    BOOL r = 1;
-    while (!st.done && (r = GetMessageW(&m, NULL, 0, 0)) != 0)
+    if (g_editDlg) CloseEditOverlay(false);
+    EditDlgState* st = new EditDlgState();
+    st->working = source;
+    st->game = &st->working;
+    st->originalUid = isNew ? 0 : source.uid;
+    st->isNew = isNew;
+    st->preview = source;
+    st->preview.uid = g_nextUid++;
+    RECT work;
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    RECT client;
+    GetClientRect(g_hMain, &client);
+    st->compact = (client.bottom - client.top) < S(740) || (client.right - client.left) < S(880);
+    g_editDlg = st;
+    BuildEditDlg(g_hMain, st);
+    for (size_t i = 0; i < st->fields.size(); ++i)
     {
-        if (r == -1) break;
-        if (!IsDialogMessageW(dlg, &m))
-        {
-            TranslateMessage(&m);
-            DispatchMessageW(&m);
-        }
+        if (!g_oldDlgEditProc)
+            g_oldDlgEditProc = (WNDPROC)GetWindowLongPtrW(st->fields[i].edit, GWLP_WNDPROC);
+        SetWindowLongPtrW(st->fields[i].edit, GWLP_WNDPROC, (LONG_PTR)EditControlSubProc);
     }
-    if (r == 0) PostQuitMessage((int)m.wParam);
-
-    EnableWindow(owner, TRUE);
-    DestroyWindow(dlg);
-    SetForegroundWindow(owner);
-    PurgeCovers(st.preview.uid);
-    return st.ok;
+    g_overlay = OV_EDIT;
+    g_overlayProgress = 0.0f;
+    PositionEditOverlay();
+    // Native EDIT children cannot be alpha blended with the GDI+ sheet.
+    // Keep them hidden until the sheet completes the same fade/pop as Settings.
+    st->animating = true;
+    g_overlayStartTick = GetTickCount();
+    SetTimer(g_hMain, TIMER_ANIM, 10, NULL);
+    ShowWindow(g_hSearch, SW_HIDE);
+    Repaint();
+    // Paint the parent overlay and every child EDIT immediately. This avoids
+    // leaving the controls' pre-layout/creation pixels visible on first show.
+    RedrawWindow(g_hMain, NULL, NULL,
+                 RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+    // Focus is assigned after the entrance animation reveals the controls.
 }
 
 // ===========================================================================
@@ -4015,7 +4440,7 @@ static void OnGameExited(unsigned uid)
         {
             g->playSeconds += secs;
             SaveGames();
-            ShowToast(L"Finished " + g->name + L"  ·  played " + FormatDuration(secs));
+            ShowToast(L"Finished " + g->name + L"  |  played " + FormatDuration(secs));
         }
         break;
     }
@@ -4033,32 +4458,14 @@ static void AddGame(const std::wstring& exePath)
 {
     Game g;
     if (!exePath.empty()) { g.exe = exePath; g.name = StemOf(exePath); }
-    if (!EditGameDialog(g_hMain, g, true)) return;
-    g.uid = g_nextUid++;
-    g.added = Now();
-    g_games.push_back(g);
-    SaveGames();
-    SetWindowTextW(g_hSearch, L"");
-    if (!InFilter(g, g_set.filter)) g_set.filter = F_ALL;
-    RebuildView();
-    Select(g.uid);
-    ShowToast(L"Added " + g.name + L" to your library");
+    StartEditOverlay(g, true);
 }
 
 static void EditGame(unsigned uid)
 {
     Game* g = GameByUid(uid);
     if (!g) return;
-    Game copy = *g;
-    if (!EditGameDialog(g_hMain, copy, false)) return;
-    g = GameByUid(uid);
-    if (!g) return;
-    PurgeIcons(*g);
-    *g = copy;
-    PurgeCovers(uid);
-    SaveGames();
-    RebuildView();
-    ShowToast(L"Changes saved");
+    StartEditOverlay(*g, false);
 }
 
 static void SetCoverFromFile(unsigned uid, const std::wstring& path)
@@ -4130,6 +4537,9 @@ static void RemoveGame(unsigned uid)
     {
         g_confirmUid = uid;
         g_overlay = OV_CONFIRM;
+        g_overlayProgress = 0.0f;
+        g_overlayStartTick = GetTickCount();
+        SetTimer(g_hMain, TIMER_ANIM, 10, NULL);
         ShowWindow(g_hSearch, SW_HIDE);
         SetFocus(g_hMain);
         Repaint();
@@ -4149,7 +4559,7 @@ static void ShowInFolder(unsigned uid)
     else if (DirExists(DirOf(g->exe)))
         ShellExecuteW(g_hMain, L"open", DirOf(g->exe).c_str(), NULL, NULL, SW_SHOWNORMAL);
     else
-        ShowToast(L"That game's folder doesn't exist.", true);
+        ShowToast(L"The game's directory could not be found.", true);
 }
 
 static void CopyText(const std::wstring& s)
@@ -4212,6 +4622,9 @@ static void ShowSortMenu(const RECT& anchor)
 static void OpenSettings()
 {
     g_overlay = OV_SETTINGS;
+    g_overlayProgress = 0.0f;
+    g_overlayStartTick = GetTickCount();
+    SetTimer(g_hMain, TIMER_ANIM, 10, NULL);
     ShowWindow(g_hSearch, SW_HIDE);
     SetFocus(g_hMain);
     Repaint();
@@ -4233,6 +4646,24 @@ static void SettingsChanged(bool coversToo)
     UpdateWindowIcon();
     if (g_hSearch) InvalidateRect(g_hSearch, NULL, TRUE);
     Repaint();
+}
+
+static void PreviewCustomAccent()
+{
+    ApplyTheme();
+    UpdateWindowIcon();
+    if (g_hSearch) InvalidateRect(g_hSearch, NULL, TRUE);
+    Repaint();
+}
+static void SetCustomHueAtX(int x)
+{
+    int width = g_accentSlider.right - g_accentSlider.left;
+    if (width <= 1) return;
+    int offset = ClampI(x - g_accentSlider.left, 0, width - 1);
+    double hue = 360.0 * (double)offset / (double)width;
+    g_set.customAccent = (int)ToDw(HueColor(hue));
+    g_set.accent = ACCENT_COUNT;
+    PreviewCustomAccent();
 }
 
 static void ToggleFullscreen()
@@ -4338,22 +4769,45 @@ static void OnClick(int id, int data, POINT pt)
     case H_OV_BG: if (g_overlay == OV_SETTINGS || g_overlay == OV_CONFIRM) CloseOverlay(); break;
     case H_OV_CLOSE: case H_SET_DONE: CloseOverlay(); break;
     case H_SET_ACCENT: g_set.accent = data; SettingsChanged(true); break;
-    case H_SET_THEME: g_set.theme = data; SettingsChanged(true); break;
+    case H_SET_HUE:
+    {
+        int width = g_accentSlider.right - g_accentSlider.left;
+        if (width > 0)
+        {
+            double hue = 360.0 * (double)ClampI(pt.x - g_accentSlider.left, 0, width) / width;
+            g_set.customAccent = (int)ToDw(HueColor(hue));
+            g_set.accent = ACCENT_COUNT;
+            PreviewCustomAccent();
+        }
+        break;
+    }
+    case H_SET_THEME:
+        if (g_set.theme != data) {
+            g_set.theme = data; SettingsChanged(true);
+            g_themeFade = 150; SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
+        }
+        break;
     case H_SET_SIZE: g_set.coverSize = data; SettingsChanged(true); break;
     case H_SET_TOGGLE:
-        if (data == 0) g_set.showTitles = !g_set.showTitles;
-        else if (data == 1) g_set.minimizeOnPlay = !g_set.minimizeOnPlay;
-        else if (data == 2) g_set.confirmRemove = !g_set.confirmRemove;
-        else g_set.showSearch = !g_set.showSearch;
+        if (data < 0 || data >= 4) break;
+        if (g_togglePosition[data] < 0.0f)
+            g_togglePosition[data] = BehaviourToggleValue(data) ? 1.0f : 0.0f;
+        SetBehaviourToggleValue(data, !BehaviourToggleValue(data));
+        SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
         SettingsChanged(false);
         break;
     case H_SET_RESET:
     {
         Settings d;
         DefaultSettings(d);
+        // Keep each switch aligned with the live value, then animate toward defaults.
+        for (int i = 0; i < 4; ++i)
+            if (g_togglePosition[i] < 0.0f)
+                g_togglePosition[i] = BehaviourToggleValue(i) ? 1.0f : 0.0f;
         d.winX = g_set.winX; d.winY = g_set.winY; d.winW = g_set.winW; d.winH = g_set.winH; d.winMax = g_set.winMax;
         d.filter = g_set.filter;
         g_set = d;
+        SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
         SettingsChanged(true);
         RebuildView();
         break;
@@ -4377,6 +4831,8 @@ static void UpdateHover(POINT p)
             RepaintRect(g_hots[i].vis);
     g_hoverId = id;
     g_hoverData = data;
+    if (id != H_NONE) { g_buttonAnimId = id; g_buttonAnimData = data; }
+    SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
 }
 
 static void ClearHover()
@@ -4386,6 +4842,7 @@ static void ClearHover()
         if (g_hots[i].id == g_hoverId && g_hots[i].data == g_hoverData) RepaintRect(g_hots[i].vis);
     g_hoverId = H_NONE;
     g_hoverData = -1;
+    SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
 }
 
 static void MoveSelection(int delta)
@@ -4500,6 +4957,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     {
         POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         ScreenToClient(h, &p);
+        if (g_overlay == OV_EDIT) return HTCLIENT;
         RECT rc;
         GetClientRect(h, &rc);
         if (!IsZoomed(h) && !g_fullscreen)
@@ -4570,6 +5028,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         if (wp != SIZE_MINIMIZED)
         {
             Layout(LOWORD(lp), HIWORD(lp));
+            if (g_editDlg) PositionEditOverlay();
             Repaint();
             if (g_hSearch) InvalidateRect(g_hSearch, NULL, TRUE);
         }
@@ -4612,11 +5071,24 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     }
 
     case WM_CTLCOLOREDIT:
+    case WM_CTLCOLORSTATIC:
         if ((HWND)lp == g_hSearch)
         {
             SetTextColor((HDC)wp, T.text);
             SetBkColor((HDC)wp, T.raised);
+            SetBkMode((HDC)wp, OPAQUE);
             return (LRESULT)g_brRaised;
+        }
+        if (g_editDlg)
+        {
+            // The edit controls are real child windows over a custom-painted
+            // rounded field. Force an opaque, theme-matched background for
+            // every native text-control paint so Windows cannot leave its
+            // default/system-colour strips behind during repaint/focus changes.
+            SetTextColor((HDC)wp, T.text);
+            SetBkColor((HDC)wp, T.base);
+            SetBkMode((HDC)wp, OPAQUE);
+            return (LRESULT)g_brBase;
         }
         break;
 
@@ -4626,6 +5098,12 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             POINT p;
             GetCursorPos(&p);
             ScreenToClient(h, &p);
+            if (g_editDlg)
+            {
+                POINT local = { p.x - g_editDlg->x, p.y - g_editDlg->y };
+                SetCursor(LoadCursor(NULL, DlgButtonAt(g_editDlg, local) ? IDC_HAND : IDC_ARROW));
+                return TRUE;
+            }
             const Hot* ht = HotAt(p);
             SetCursor(LoadCursor(NULL, ht && ht->hand ? IDC_HAND : IDC_ARROW));
             return TRUE;
@@ -4636,6 +5114,23 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     {
         POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         SetCaptionHover(0);
+        if (g_editDlg)
+        {
+            int hv = DlgButtonAt(g_editDlg, POINT{ p.x - g_editDlg->x, p.y - g_editDlg->y });
+            if (hv != g_editDlg->hover)
+            {
+                g_editDlg->hover = hv;
+                Repaint();
+            }
+            TRACKMOUSEEVENT track = { sizeof(track), TME_LEAVE, h, 0 };
+            TrackMouseEvent(&track);
+            return 0;
+        }
+        if (g_accentDrag)
+        {
+            SetCustomHueAtX(p.x);
+            return 0;
+        }
         if (g_drag)
         {
             Scroller& s = g_drag == 1 ? g_gridScroll : g_panelScroll;
@@ -4657,10 +5152,27 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_LBUTTONDOWN:
     {
         POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        if (g_editDlg)
+        {
+            EditDlgState* st = g_editDlg;
+            POINT local = { p.x - st->x, p.y - st->y };
+            st->press = DlgButtonAt(st, local);
+            if (st->press) { SetCapture(h); Repaint(); }
+            for (size_t i = 0; i < st->fields.size(); ++i)
+                if (PtInRect(&st->fields[i].box, local)) { SetFocus(st->fields[i].edit); break; }
+            return 0;
+        }
         if (SearchShown() && PtInRect(&g_rcSearch, p) && g_overlay == OV_NONE) { SetFocus(g_hSearch); return 0; }
         SetFocus(h);
         const Hot* ht = HotAt(p);
         if (!ht) return 0;
+        if (ht->id == H_SET_HUE)
+        {
+            g_accentDrag = true;
+            SetCapture(h);
+            SetCustomHueAtX(p.x);
+            return 0;
+        }
         if (ht->id == H_GRID_THUMB || ht->id == H_PANEL_THUMB)
         {
             g_drag = ht->id == H_GRID_THUMB ? 1 : 2;
@@ -4678,6 +5190,26 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_LBUTTONUP:
     {
         POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        if (g_editDlg)
+        {
+            if (!g_editDlg->press) return 0;
+            EditDlgState* st = g_editDlg;
+            int id = st->press;
+            st->press = 0;
+            if (GetCapture() == h) ReleaseCapture();
+            POINT local = { p.x - st->x, p.y - st->y };
+            if (DlgButtonAt(st, local) == id)
+            {
+                bool hasCustom = !st->pendingCover.empty();
+                int kind = COVER_AUTO;
+                FindCoverSource(st->preview, kind);
+                if (id != DB_COVER_AUTO || hasCustom || kind == COVER_CUSTOM)
+                    DlgCommand(h, st, id);
+            }
+            Repaint();
+            return 0;
+        }
+        if (g_accentDrag) { g_accentDrag = false; ReleaseCapture(); g_covers.clear(); SaveSettings(); Repaint(); return 0; }
         if (g_drag) { g_drag = 0; ReleaseCapture(); Repaint(); return 0; }
         int id = g_pressId, data = g_pressData;
         g_pressId = H_NONE;
@@ -4690,6 +5222,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_LBUTTONDBLCLK:
     {
+        if (g_editDlg) return 0;
         POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         const Hot* ht = HotAt(p);
         if (ht && ht->id == H_CARD) LaunchGame((unsigned)ht->data);
@@ -4729,6 +5262,12 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 
     case WM_KEYDOWN:
     {
+        if (g_editDlg)
+        {
+            if (wp == VK_ESCAPE) CloseEditOverlay(false);
+            else if (wp == VK_RETURN) DlgCommand(h, g_editDlg, DB_SAVE);
+            return 0;
+        }
         if (g_overlay != OV_NONE)
         {
             if (wp == VK_ESCAPE) CloseOverlay();
@@ -4761,6 +5300,26 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_COMMAND:
     {
         int id = LOWORD(wp);
+        if (g_editDlg)
+        {
+            if (HIWORD(wp) == EN_SETFOCUS || HIWORD(wp) == EN_KILLFOCUS)
+            {
+                Repaint();
+                return 0;
+            }
+            if (HIWORD(wp) == EN_CHANGE)
+            {
+                if (id == ID_EXE || id == ID_DIR) g_editDlg->missingConfirmed = false;
+                if (!g_editDlg->error.empty() && id == ID_EXE) g_editDlg->error.clear();
+                if (id == ID_NAME || id == ID_EXE || id == ID_GENRE || id == ID_DEV)
+                    SetTimer(h, 5, 350, NULL);
+                Repaint();
+                return 0;
+            }
+            if (id == IDOK) { DlgCommand(h, g_editDlg, DB_SAVE); return 0; }
+            if (id == IDCANCEL) { CloseEditOverlay(false); return 0; }
+            return 0; // ignore launcher commands while the editor is modal
+        }
         if (id == 101 && HIWORD(wp) == EN_CHANGE)
         {
             g_gridScroll.pos = g_gridScroll.target = 0;
@@ -4821,6 +5380,77 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             if (!moving) KillTimer(h, TIMER_SCROLL);
         }
         else if (wp == TIMER_CLOCK) Repaint();
+        else if (wp == 5 && g_editDlg)
+        {
+            KillTimer(h, 5);
+            DlgSyncPreview(g_editDlg);
+            Repaint();
+        }
+        else if (wp == TIMER_ANIM) {
+            bool active = false;
+            float hoverTarget = g_hoverId == H_NONE ? 0.0f : 1.0f;
+            float hoverDelta = hoverTarget - g_buttonHoverProgress;
+            if (std::fabs(hoverDelta) > 0.025f) {
+                g_buttonHoverProgress += hoverDelta * 0.48f;
+                active = true;
+            } else g_buttonHoverProgress = hoverTarget;
+            if (g_themeFade > 0) { g_themeFade = std::max(0, g_themeFade - 18); active = true; }
+            if (g_overlay != OV_NONE && g_overlayProgress < 1.0f) {
+                // Time-based easing stays smooth even when timer messages are delayed.
+                float t = (float)(GetTickCount() - g_overlayStartTick) / 190.0f;
+                if (t > 1.0f) t = 1.0f;
+                g_overlayProgress = t;
+                if (g_editDlg) PositionEditOverlay();
+                if (t >= 1.0f && g_editDlg && g_editDlg->animating) {
+                    // Reveal editable controls only after the sheet is fully
+                    // opaque, preventing the controls from floating above a
+                    // partially faded dialog.
+                    g_editDlg->animating = false;
+                    for (size_t i = 0; i < g_editDlg->fields.size(); ++i) {
+                        ShowWindow(g_editDlg->fields[i].edit, SW_SHOW);
+                        UpdateWindow(g_editDlg->fields[i].edit);
+                    }
+                    SetFocus(g_editDlg->isNew && g_editDlg->working.exe.empty()
+                             ? g_editDlg->hExe : g_editDlg->hName);
+                }
+                active = true;
+            }
+            for (int i = 0; i < 4; ++i) if (g_togglePosition[i] >= 0.0f) {
+                bool target = BehaviourToggleValue(i);
+                float d = (target ? 1.0f : 0.0f) - g_togglePosition[i];
+                if (std::fabs(d) < 0.008f) g_togglePosition[i] = target ? 1.0f : 0.0f;
+                else { g_togglePosition[i] += d * 0.34f; active = true; }
+            }
+            if ((g_overlay == OV_SETTINGS || g_overlay == OV_EDIT) && g_overlayProgress < 1.0f)
+            {
+                RECT client;
+                GetClientRect(h, &client);
+                RECT panel;
+                int margin = S(56);
+                if (g_overlay == OV_EDIT && g_editDlg)
+                {
+                    panel.left = g_editDlg->x;
+                    panel.top = g_editDlg->y;
+                    panel.right = panel.left + g_editDlg->width;
+                    panel.bottom = panel.top + g_editDlg->height;
+                    margin = S(56);
+                }
+                else
+                {
+                    panel = SheetRect(std::min(S(700), (int)(client.right - client.left) - S(24)),
+                                      g_shortH ? S(680) : S(940));
+                }
+                RECT dirty = {
+                    std::max<LONG>(client.left, (LONG)panel.left - (LONG)margin),
+                    std::max<LONG>(client.top, (LONG)panel.top - (LONG)margin),
+                    std::min<LONG>(client.right, (LONG)panel.right + (LONG)margin),
+                    std::min<LONG>(client.bottom, (LONG)panel.bottom + (LONG)margin)
+                };
+                InvalidateRect(h, &dirty, FALSE);
+            }
+            else Repaint();
+            if (!active) KillTimer(h, TIMER_ANIM);
+        }
         return 0;
 
     case WM_APP_EXITED:
@@ -4830,6 +5460,24 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_DROPFILES:
     {
         HDROP drop = (HDROP)wp;
+        if (g_editDlg)
+        {
+            wchar_t path[MAX_PATH * 4] = L"";
+            if (DragQueryFileW(drop, 0, path, MAX_PATH * 4))
+            {
+                std::wstring file = path;
+                if (IsImageFile(file)) DlgSetCover(h, g_editDlg, file);
+                else if (FileExists(file))
+                {
+                    SetWindowTextW(g_editDlg->hExe, file.c_str());
+                    if (Trim(GetText(g_editDlg->hName)).empty())
+                        SetWindowTextW(g_editDlg->hName, StemOf(file).c_str());
+                    DlgSyncPreview(g_editDlg);
+                }
+            }
+            DragFinish(drop);
+            return 0;
+        }
         POINT pt;
         DragQueryPoint(drop, &pt);
         std::vector<std::wstring> files;
@@ -4849,20 +5497,25 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             if (IsImageFile(files[i]))
             {
                 if (target) SetCoverFromFile(target, files[i]);
-                else ShowToast(L"Drop the image onto a game to use it as its cover.", true);
+                else ShowToast(L"Drop an image onto a game to set it as the cover artwork.", true);
             }
-            else AddGame(files[i]);
+            else
+            {
+                AddGame(files[i]);
+                break; // the in-app editor is modeless; open one dropped game at a time
+            }
         }
         return 0;
     }
 
     case WM_ACTIVATE:
-        if (LOWORD(wp) != WA_INACTIVE && GetFocus() != g_hSearch) SetFocus(h);
+        if (!g_editDlg && LOWORD(wp) != WA_INACTIVE && GetFocus() != g_hSearch) SetFocus(h);
         Repaint();
         return 0;
 
     case WM_DESTROY:
     {
+        if (g_editDlg) CloseEditOverlay(false);
         // credit play time for games still running, remember the window
         for (size_t i = 0; i < g_running.size(); ++i)
         {
@@ -4954,11 +5607,6 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nShow)
     wc.lpfnWndProc = MainProc;
     wc.lpszClassName = L"GameLauncherMain";
     RegisterClassExW(&wc);
-    wc.style = 0;
-    wc.lpfnWndProc = EditDlgProc;
-    wc.lpszClassName = L"GameLauncherEditDlg";
-    RegisterClassExW(&wc);
-
     // Restore the last window position if it's still on a screen.
     RECT work;
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
@@ -5006,8 +5654,14 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nShow)
             if (ctrl && msg.wParam == 'N') { PostMessageW(hwnd, WM_COMMAND, CMD_ADD, 0); continue; }
             if (ctrl && msg.wParam == VK_OEM_COMMA) { PostMessageW(hwnd, WM_COMMAND, CMD_SETTINGS, 0); continue; }
             if (ctrl && msg.wParam == 'I' && g_overlay == OV_NONE) { TogglePanel(); continue; }
-            if (msg.wParam == VK_ESCAPE && g_overlay != OV_NONE) { CloseOverlay(); continue; }
+            if (msg.wParam == VK_ESCAPE && g_overlay != OV_NONE)
+            {
+                if (g_editDlg) CloseEditOverlay(false);
+                else CloseOverlay();
+                continue;
+            }
         }
+        if (g_editDlg && IsDialogMessageW(hwnd, &msg)) continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }

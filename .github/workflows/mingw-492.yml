@@ -1,0 +1,93 @@
+name: MinGW 4.9.2 build
+
+on:
+  push:
+    branches:
+      - mitto-development
+  pull_request:
+    branches:
+      - mitto-development
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: TDM-GCC 4.9.2 (64-bit)
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Download pinned TDM-GCC 4.9.2
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'tdm64-gcc-4.9.2.exe'
+          $url = 'https://downloads.sourceforge.net/project/tdm-gcc/TDM-GCC%20Installer/Previous/1.1309.0/tdm64-gcc-4.9.2.exe'
+          curl.exe --fail --location --retry 3 --retry-all-errors --connect-timeout 20 --max-time 240 --output $installer $url
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to download the TDM-GCC 4.9.2 64-bit installer.' }
+          $expected = '1726812a66c7198596be65c0c263f9e40cebd33635c98ba3e553f427bfb29bba'
+          $actual = (Get-FileHash -Path $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) {
+            throw "TDM-GCC installer checksum mismatch. Expected $expected, got $actual"
+          }
+          Start-Process -FilePath $installer -ArgumentList '/S /D=C:\TDM-GCC' -Wait -NoNewWindow
+          $compiler = Get-ChildItem 'C:\TDM-GCC' -Filter 'g++.exe' -Recurse -ErrorAction SilentlyContinue |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (-not $compiler) {
+            throw 'TDM-GCC installer completed but g++.exe was not found under C:\TDM-GCC.'
+          }
+          $compilerDir = Split-Path $compiler -Parent
+          "TDM_GXX=$compiler" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "TDM_BIN=$compilerDir" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Verify exact compiler version
+        shell: pwsh
+        run: |
+          g++.exe --version
+          $version = (& g++.exe -dumpversion).Trim()
+          if ($version -ne '4.9.2') {
+            throw "Expected GCC 4.9.2 but found $version"
+          }
+          $target = (& g++.exe -dumpmachine).Trim()
+          if ($target -ne 'x86_64-w64-mingw32') {
+            throw "Expected x86_64-w64-mingw32 but found $target"
+          }
+
+      - name: Compile source (C++11)
+        shell: pwsh
+        run: |
+          & g++.exe -std=c++11 -c main.cpp -o main.o
+          if ($LASTEXITCODE -ne 0) {
+            throw "Compilation failed with exit code $LASTEXITCODE"
+          }
+
+      - name: Link Windows executable
+        shell: pwsh
+        run: |
+          & g++.exe main.o -o Mitto.exe -static-libgcc -mwindows -std=c++11 -lcomctl32 -lcomdlg32 -lgdi32 -lshell32
+          if ($LASTEXITCODE -ne 0) {
+            throw "Linking failed with exit code $LASTEXITCODE"
+          }
+
+      - name: Confirm executable was produced
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'Mitto.exe')) {
+            throw 'Build reported success but Mitto.exe was not produced.'
+          }
+          Get-Item 'Mitto.exe' | Select-Object Name, Length
+
+      - name: Publish Mitto 1.0.0 release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: Mitto 1.0.0
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+          files: Mitto.exe
