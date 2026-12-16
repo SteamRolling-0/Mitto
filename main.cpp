@@ -112,9 +112,7 @@ struct Settings
 {
     int  accent, theme, coverSize, sortMode, filter;
     int  customAccent; // packed 0xRRGGBB custom colour
-    int  glassOpacity; // 0..100, strength of acrylic surface transparency
     int  panelMode, panelPrev;
-    bool acrylic;   // details panel: PANEL_ALWAYS / PANEL_SELECTED / PANEL_HIDDEN
     bool showTitles, minimizeOnPlay, confirmRemove, showSearch;
     int  winX, winY, winW, winH;
     bool winMax;
@@ -140,8 +138,8 @@ struct Palette
 };
 
 static const Palette kThemes[] = {
-    { L"Midnight", RGB(0x09,0x0B,0x10), RGB(0x10,0x12,0x18), RGB(0x1B,0x1E,0x27), RGB(0x27,0x2B,0x36),
-                   RGB(0x34,0x39,0x46), RGB(0xF1,0xF2,0xF5), RGB(0xA8,0xAE,0xBA), RGB(0x78,0x80,0x8F) },
+    { L"Midnight", RGB(0x07,0x09,0x0D), RGB(0x0C,0x0E,0x13), RGB(0x14171E), RGB(0x1B1F28),
+                   RGB(0x272C37), RGB(0xDDE1E8), RGB(0x9299A7), RGB(0x626B7A) },
     { L"Light", RGB(0xE9,0xEC,0xF1), RGB(0xF4,0xF5,0xF8), RGB(0xFF,0xFF,0xFF), RGB(0xE8,0xEB,0xF1),
                 RGB(0xD7,0xDC,0xE5), RGB(0x20,0x25,0x30), RGB(0x66,0x6F,0x7D), RGB(0x91,0x99,0xA5) },
 };
@@ -578,7 +576,6 @@ static void IniPut(const wchar_t* key, int v)
 static void DefaultSettings(Settings& s)
 {
     s.accent = 0; s.customAccent = (int)0x585BD8; s.theme = 0; s.coverSize = 1; s.sortMode = SORT_NAME; s.filter = F_ALL;
-    s.acrylic = false; s.glassOpacity = 0;
     s.panelMode = PANEL_SELECTED; s.panelPrev = PANEL_SELECTED;
     s.showTitles = true; s.minimizeOnPlay = false; s.confirmRemove = true; s.showSearch = true;
     s.winX = s.winY = s.winW = s.winH = 0; s.winMax = false;
@@ -592,8 +589,6 @@ static void LoadSettings()
     g_set.accent         = ClampI(IniInt(L"Accent", g_set.accent), 0, ACCENT_COUNT);
     g_set.customAccent   = ClampI(IniInt(L"CustomAccent", g_set.customAccent), 0, 0xFFFFFF);
     g_set.theme          = ClampI(IniInt(L"AppearanceMode", 0), 0, 1);
-    g_set.acrylic        = false;
-    g_set.glassOpacity   = 0;
     g_set.coverSize      = ClampI(IniInt(L"CoverSize", g_set.coverSize), 0, 2);
     g_set.sortMode       = ClampI(IniInt(L"Sort", g_set.sortMode), 0, SORT_COUNT - 1);
     g_set.filter         = ClampI(IniInt(L"Filter", g_set.filter), 0, F_COUNT - 1);
@@ -615,8 +610,6 @@ static void SaveSettings()
     IniPut(L"Accent", g_set.accent);
     IniPut(L"CustomAccent", g_set.customAccent);
     IniPut(L"AppearanceMode", g_set.theme);
-    IniPut(L"MainGlass", 0);
-    IniPut(L"GlassOpacity", 0);
     IniPut(L"CoverSize", g_set.coverSize);
     IniPut(L"Sort", g_set.sortMode);
     IniPut(L"Filter", g_set.filter);
@@ -2116,7 +2109,6 @@ enum HotId
     H_CARD, H_CARD_PLAY, H_CARD_FAV, H_GRID_THUMB, H_PANEL_THUMB, H_EMPTY_ADD, H_CLEAR_SEARCH,
     H_P_COVER, H_P_PLAY, H_P_FAV, H_P_EDIT, H_P_FOLDER, H_P_SETCOVER, H_P_MORE, H_P_RECENT,
     H_OV_BG, H_OV_PANEL, H_OV_CLOSE, H_SET_ACCENT, H_SET_HUE, H_SET_THEME, H_SET_SIZE, H_SET_TOGGLE,
-    H_SET_GLASS, H_SET_GLASS_OPACITY,
     H_SET_RESET, H_SET_DONE, H_CONF_CANCEL, H_CONF_OK, H_PANEL_TOGGLE, H_PANEL_CLOSE, H_SET_PANEL
 };
 
@@ -2158,9 +2150,7 @@ static bool g_minimizedForGame = false;
 static int  g_gridCols = 1;
 static std::vector<RunningGame> g_running;
 static RECT g_accentSlider = { 0, 0, 0, 0 };
-static RECT g_glassOpacitySlider = { 0, 0, 0, 0 };
 static bool g_accentDrag = false;
-static bool g_glassDrag = false;
 static int g_themeFade = 0;
 static float g_togglePosition[5] = { -1.0f, -1.0f, -1.0f, -1.0f, -1.0f };
 static bool g_rail = false;        // sidebar collapsed to icons
@@ -2191,23 +2181,6 @@ static void ApplyTheme()
     if (g_brBase) DeleteObject(g_brBase);
     g_brRaised = CreateSolidBrush(T.raised);
     g_brBase = CreateSolidBrush(T.base);
-}
-
-static void ApplyMainWindowGlass()
-{
-    if (!g_hMain) return;
-    // Clear any acrylic backdrop left by an older launcher version.
-    typedef BOOL (WINAPI *SetCompositionAttributeFn)(HWND, void*);
-    struct AccentPolicy { int state, flags; DWORD gradient; int animation; };
-    struct CompositionData { int attribute; void* data; SIZE_T size; };
-    HMODULE user = GetModuleHandleW(L"user32.dll");
-    SetCompositionAttributeFn fn = user ? (SetCompositionAttributeFn)GetProcAddress(user, "SetWindowCompositionAttribute") : NULL;
-    if (fn) {
-        AccentPolicy policy = { 0, 0, 0, 0 };
-        CompositionData data = { 19, &policy, sizeof(policy) };
-        fn(g_hMain, &data);
-    }
-    RedrawWindow(g_hMain, NULL, NULL, RDW_INVALIDATE | RDW_FRAME);
 }
 
 static void UpdateWindowIcon()
@@ -2434,7 +2407,7 @@ static void Button(Canvas& cv, const RECT& r, const std::wstring& label, int sty
     {
         // Give every filled button a quiet vertical lift, while keeping the
         // accent action richer and more prominent than secondary controls.
-        double highlight = prs ? 0.008 : (hov ? 0.028 : 0.012);
+        double highlight = prs ? 0.004 : (hov ? 0.016 : 0.006);
         double shade = prs ? 0.12 : (hov ? 0.075 : 0.09);
         COLORREF top = Mix(fill, C_WHITE, highlight);
         COLORREF bottom = Mix(fill, C_BLACK, shade);
@@ -3295,8 +3268,8 @@ static RECT SheetRect(int w, int h)
 
 static void Sheet(Canvas& cv, const RECT& r)
 {
-    DropShadow(cv, r, Sf(18), Sf(40), S(16), 185);
-    FillRoundRect(cv, r, Sf(18), T.card);
+    DropShadow(cv, r, Sf(16), Sf(34), S(14), 150);
+    FillRoundRect(cv, r, Sf(18), Mix(T.card, C_BLACK, 0.08));
 }
 
 static void PaintSettings(Canvas& cv)
@@ -3404,10 +3377,6 @@ static void PaintSettings(Canvas& cv)
     }
     y += S(42) + sectionGap;
 
-    // Acrylic/glass controls removed; the launcher uses an opaque surface.
-    g_glassOpacitySlider = RECT();
-    y += sectionGap;
-
     // cover size  |  details panel  (side by side)
     int halfW = ((x1 - x0) - S(16)) / 2;
     int segH = c ? S(34) : S(38);
@@ -3510,9 +3479,7 @@ static void PaintScene(Canvas& cv)
     }
     if (g_overlay == OV_SETTINGS)
     {
-        // Settings is a separate, fully opaque surface. Do not let the
-        // launcher's acrylic backdrop or the old translucent modal scrim
-        // show through this page.
+        // Settings is a separate, fully opaque surface.
         RECT all;
         GetClientRect(g_hMain, &all);
         FillRoundRect(cv, all, 0.0f, T.base, 255,
@@ -4631,25 +4598,7 @@ static void OnClick(int id, int data, POINT pt)
     case H_SET_THEME:
         if (g_set.theme != data) {
             g_set.theme = data; SettingsChanged(true);
-            ApplyMainWindowGlass();
             g_themeFade = 150; SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
-        }
-        break;
-    case H_SET_GLASS:
-        g_set.acrylic = !g_set.acrylic;
-        g_togglePosition[0] = g_set.acrylic ? 0.0f : 1.0f;
-        SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
-        ApplyMainWindowGlass();
-        SettingsChanged(false);
-        break;
-    case H_SET_GLASS_OPACITY:
-        if (g_set.acrylic) {
-            int width = g_glassOpacitySlider.right - g_glassOpacitySlider.left;
-            if (width > 0) {
-                g_set.glassOpacity = ClampI((pt.x - g_glassOpacitySlider.left) * 100 / width, 0, 100);
-                ApplyMainWindowGlass();
-                SettingsChanged(false);
-            }
         }
         break;
     case H_SET_SIZE: g_set.coverSize = data; SettingsChanged(true); break;
@@ -4670,7 +4619,6 @@ static void OnClick(int id, int data, POINT pt)
         d.winX = g_set.winX; d.winY = g_set.winY; d.winW = g_set.winW; d.winH = g_set.winH; d.winMax = g_set.winMax;
         d.filter = g_set.filter;
         g_set = d;
-        ApplyMainWindowGlass();
         SettingsChanged(true);
         RebuildView();
         break;
@@ -4961,16 +4909,6 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             SetCustomHueAtX(p.x);
             return 0;
         }
-        if (g_glassDrag)
-        {
-            int width = g_glassOpacitySlider.right - g_glassOpacitySlider.left;
-            if (width > 0) {
-                g_set.glassOpacity = ClampI((p.x - g_glassOpacitySlider.left) * 100 / width, 0, 100);
-                ApplyMainWindowGlass();
-                Repaint();
-            }
-            return 0;
-        }
         if (g_drag)
         {
             Scroller& s = g_drag == 1 ? g_gridScroll : g_panelScroll;
@@ -5003,16 +4941,6 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             SetCustomHueAtX(p.x);
             return 0;
         }
-        if (ht->id == H_SET_GLASS_OPACITY && g_set.acrylic)
-        {
-            g_glassDrag = true;
-            SetCapture(h);
-            int width = g_glassOpacitySlider.right - g_glassOpacitySlider.left;
-            if (width > 0) g_set.glassOpacity = ClampI((p.x - g_glassOpacitySlider.left) * 100 / width, 0, 100);
-            ApplyMainWindowGlass();
-            Repaint();
-            return 0;
-        }
         if (ht->id == H_GRID_THUMB || ht->id == H_PANEL_THUMB)
         {
             g_drag = ht->id == H_GRID_THUMB ? 1 : 2;
@@ -5031,7 +4959,6 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     {
         POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         if (g_accentDrag) { g_accentDrag = false; ReleaseCapture(); g_covers.clear(); SaveSettings(); Repaint(); return 0; }
-        if (g_glassDrag) { g_glassDrag = false; ReleaseCapture(); SaveSettings(); Repaint(); return 0; }
         if (g_drag) { g_drag = 0; ReleaseCapture(); Repaint(); return 0; }
         int id = g_pressId, data = g_pressData;
         g_pressId = H_NONE;
@@ -5185,8 +5112,8 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             } else g_buttonHoverProgress = hoverTarget;
             if (g_themeFade > 0) { g_themeFade = std::max(0, g_themeFade - 18); active = true; }
             for (int i = 0; i < 5; ++i) if (g_togglePosition[i] >= 0.0f) {
-                bool target = i == 0 ? g_set.acrylic : i == 1 ? g_set.showTitles :
-                    i == 2 ? g_set.minimizeOnPlay : i == 3 ? g_set.confirmRemove : g_set.showSearch;
+                bool target = i == 0 ? g_set.showTitles :
+                    i == 1 ? g_set.minimizeOnPlay : i == 2 ? g_set.confirmRemove : g_set.showSearch;
                 float d = (target ? 1.0f : 0.0f) - g_togglePosition[i];
                 if (std::fabs(d) < 0.025f) g_togglePosition[i] = target ? 1.0f : 0.0f;
                 else { g_togglePosition[i] += d * 0.66f; active = true; }
@@ -5359,7 +5286,6 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nShow)
                                 x, y, w, h, NULL, NULL, hInst, NULL);
     if (!hwnd) return 1;
     ShowWindow(hwnd, maximise ? SW_SHOWMAXIMIZED : nShow);
-    ApplyMainWindowGlass();
     UpdateWindow(hwnd);
 
     MSG msg;
