@@ -3261,7 +3261,9 @@ static RECT SheetRect(int w, int h)
 {
     RECT c;
     GetClientRect(g_hMain, &c);
-    int cx = (c.left + c.right) / 2, cy = (c.top + c.bottom) / 2 + S(10) + (int)((1.0f - g_overlayProgress) * S(30));
+    float enter = 1.0f - g_overlayProgress;
+    enter = enter * enter * (3.0f - 2.0f * enter); // smoothstep easing
+    int cx = (c.left + c.right) / 2, cy = (c.top + c.bottom) / 2 + S(10) + (int)(enter * S(30));
     h = std::min(h, (int)(c.bottom - c.top) - S(40));
     RECT r = { cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2 };
     return r;
@@ -4090,7 +4092,7 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
     EnableWindow(owner, FALSE);
     // AnimateWindow must reveal a hidden window; calling ShowWindow first makes
     // the animation a no-op on some Windows versions.
-    AnimateWindow(dlg, 190, AW_SLIDE | AW_VER_POSITIVE | AW_ACTIVATE);
+    AnimateWindow(dlg, 220, AW_SLIDE | AW_VER_NEGATIVE | AW_ACTIVATE);
     SetFocus(isNew && game.exe.empty() ? st.hExe : st.hName);
 
     MSG m;
@@ -4106,6 +4108,8 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
     }
     if (r == 0) PostQuitMessage((int)m.wParam);
 
+    // Match the settings sheet's reverse slide when the dialog is dismissed.
+    AnimateWindow(dlg, 180, AW_HIDE | AW_SLIDE | AW_VER_POSITIVE);
     EnableWindow(owner, TRUE);
     DestroyWindow(dlg);
     SetForegroundWindow(owner);
@@ -5138,15 +5142,15 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             } else g_buttonHoverProgress = hoverTarget;
             if (g_themeFade > 0) { g_themeFade = std::max(0, g_themeFade - 18); active = true; }
             if (g_overlay != OV_NONE && g_overlayProgress < 1.0f) {
-                g_overlayProgress = std::min(1.0f, g_overlayProgress + 0.16f);
+                g_overlayProgress = std::min(1.0f, g_overlayProgress + 0.08f);
                 active = true;
             }
             for (int i = 0; i < 4; ++i) if (g_togglePosition[i] >= 0.0f) {
                 bool target = i == 0 ? g_set.showTitles :
                     i == 1 ? g_set.minimizeOnPlay : i == 2 ? g_set.confirmRemove : g_set.showSearch;
                 float d = (target ? 1.0f : 0.0f) - g_togglePosition[i];
-                if (std::fabs(d) < 0.025f) g_togglePosition[i] = target ? 1.0f : 0.0f;
-                else { g_togglePosition[i] += d * 0.66f; active = true; }
+                if (std::fabs(d) < 0.008f) g_togglePosition[i] = target ? 1.0f : 0.0f;
+                else { g_togglePosition[i] += d * 0.34f; active = true; }
             }
             Repaint();
             if (!active) KillTimer(h, TIMER_ANIM);
