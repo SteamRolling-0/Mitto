@@ -3621,6 +3621,9 @@ static void PaintScene(Canvas& cv)
                 g_hots = g_settingsAnimHots;
                 for (size_t i = 0; i < g_hots.size(); ++i)
                 {
+                    // The backdrop hit area stays fixed to the client; only
+                    // the controls belonging to the moving sheet are offset.
+                    if (g_hots[i].id == H_OV_BG) continue;
                     OffsetRect(&g_hots[i].r, 0, dy);
                     OffsetRect(&g_hots[i].vis, 0, dy);
                 }
