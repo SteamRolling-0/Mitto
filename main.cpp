@@ -1,7 +1,7 @@
 /*
  * Game Launcher
  * -------------
- * A dark, customisable launcher for games installed outside of Steam, Epic & co.
+ * A clean, light, customisable launcher for games installed outside of Steam, Epic & co.
  *
  *  - Library grid of cover art. Covers come from (in order): an image you
  *    choose, an image found in the game's folder (cover.jpg, poster.png, ...),
@@ -145,6 +145,8 @@ static const Palette kThemes[] = {
                    RGB(0x24,0x35,0x4D), RGB(0xE8,0xEE,0xF6), RGB(0x93,0xA3,0xB8), RGB(0x64,0x75,0x8B) },
     { L"Plum",     RGB(0x0F,0x0B,0x15), RGB(0x16,0x11,0x1E), RGB(0x20,0x19,0x2B), RGB(0x2B,0x22,0x3A),
                    RGB(0x33,0x29,0x45), RGB(0xEF,0xEA,0xF5), RGB(0xA5,0x9B,0xB5), RGB(0x74,0x6A,0x85) },
+    { L"Porcelain", RGB(0xF1,0xF3,0xF6), RGB(0xF7,0xF8,0xFA), RGB(0xFF,0xFF,0xFF), RGB(0xFF,0xFF,0xFF),
+                    RGB(0xE2,0xE6,0xEC), RGB(0x25,0x2B,0x35), RGB(0x6F,0x78,0x87), RGB(0x9A,0xA2,0xAE) },
 };
 static const int THEME_COUNT = sizeof(kThemes) / sizeof(kThemes[0]);
 
@@ -154,6 +156,7 @@ static const Accent kAccents[] = {
     { L"Cyan",   RGB(0x06,0xB6,0xD4) }, { L"Green",  RGB(0x22,0xC5,0x5E) },
     { L"Gold",   RGB(0xEA,0xB3,0x08) }, { L"Orange", RGB(0xF9,0x73,0x16) },
     { L"Red",    RGB(0xEF,0x44,0x44) }, { L"Pink",   RGB(0xEC,0x48,0x99) },
+    { L"Muted",  RGB(0x71,0x86,0xA5) },
 };
 static const int ACCENT_COUNT = sizeof(kAccents) / sizeof(kAccents[0]);
 
@@ -578,7 +581,7 @@ static void IniPut(const wchar_t* key, int v)
 
 static void DefaultSettings(Settings& s)
 {
-    s.accent = 0; s.theme = 0; s.coverSize = 1; s.sortMode = SORT_NAME; s.filter = F_ALL;
+    s.accent = 8; s.theme = 4; s.coverSize = 1; s.sortMode = SORT_NAME; s.filter = F_ALL;
     s.panelMode = PANEL_SELECTED; s.panelPrev = PANEL_SELECTED;
     s.showTitles = true; s.minimizeOnPlay = false; s.confirmRemove = true; s.showSearch = true;
     s.winX = s.winY = s.winW = s.winH = 0; s.winMax = false;
@@ -3139,7 +3142,7 @@ static void PaintSettings(Canvas& cv)
     // background
     SectionLabel(cv, x0, y, x1, L"BACKGROUND");
     y += labelGap;
-    int bw = ((x1 - x0) - 3 * S(12)) / 4;
+    int bw = ((x1 - x0) - (THEME_COUNT - 1) * S(12)) / THEME_COUNT;
     int tileH = c ? S(66) : S(84);
     for (int i = 0; i < THEME_COUNT; ++i)
     {
