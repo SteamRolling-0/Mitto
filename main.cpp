@@ -5386,7 +5386,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     }
 
     case WM_ACTIVATE:
-        if (LOWORD(wp) != WA_INACTIVE && GetFocus() != g_hSearch) SetFocus(h);
+        if (!g_editDlg && LOWORD(wp) != WA_INACTIVE && GetFocus() != g_hSearch) SetFocus(h);
         Repaint();
         return 0;
 
