@@ -1318,70 +1318,78 @@ static void DrawLogo(Canvas& cv, int x, int y, int size)
     const float s = (float)size;
     RECT tile = { x, y, x + size, y + size };
 
-    // Deep graphite-blue enamel tile, with a quiet inner rim.
+    // Dark glass tile with a restrained blue edge glow.
     FillRoundRect(cv, tile, s * 0.23f,
-                  RGB(0x0C,0x14,0x22), 255, RGB(0x13,0x25,0x3B), 2);
-    RECT rim = { x+(int)(s*0.035f), y+(int)(s*0.035f),
-                 x+size-(int)(s*0.035f), y+size-(int)(s*0.035f) };
-    StrokeRoundRect(cv, rim, s*0.205f, std::max(0.55f,s*0.009f),
-                    RGB(0x65,0x9B,0xD0), 32);
+                  RGB(0x0B,0x12,0x20), 255, RGB(0x05,0x09,0x12), 2);
+    FillCircle(cv, x+s*0.56f, y+s*0.47f, s*0.39f, RGB(0x08,0x55,0xB5), 22, &tile, s*0.23f);
+    FillCircle(cv, x+s*0.56f, y+s*0.47f, s*0.27f, RGB(0x08,0x79,0xD8), 12, &tile, s*0.23f);
+    StrokeRoundRect(cv, tile, s * 0.23f, std::max(1.0f, s * 0.012f),
+                    RGB(0x4D,0x91,0xD4), 48);
 
-    // A bespoke, broad M with tapered shoulders and a deep, precise valley.
-    // The layered faces make it feel like a small piece of machined enamel.
-    const float p[24] = {
-        x+s*0.185f, y+s*0.715f,
-        x+s*0.185f, y+s*0.285f,
-        x+s*0.365f, y+s*0.285f,
-        x+s*0.500f, y+s*0.455f,
-        x+s*0.635f, y+s*0.285f,
-        x+s*0.815f, y+s*0.285f,
-        x+s*0.815f, y+s*0.715f,
-        x+s*0.655f, y+s*0.715f,
-        x+s*0.655f, y+s*0.505f,
-        x+s*0.500f, y+s*0.665f,
-        x+s*0.345f, y+s*0.505f,
-        x+s*0.345f, y+s*0.715f
+    // One continuous, rising ribbon: the open left sweep and high right
+    // shoulder give the M a sense of acceleration rather than a static typeface.
+    const float p[26] = {
+        x+s*0.13f, y+s*0.69f,
+        x+s*0.30f, y+s*0.25f,
+        x+s*0.38f, y+s*0.25f,
+        x+s*0.56f, y+s*0.49f,
+        x+s*0.78f, y+s*0.22f,
+        x+s*0.86f, y+s*0.22f,
+        x+s*0.86f, y+s*0.70f,
+        x+s*0.72f, y+s*0.81f,
+        x+s*0.72f, y+s*0.51f,
+        x+s*0.55f, y+s*0.72f,
+        x+s*0.37f, y+s*0.51f,
+        x+s*0.24f, y+s*0.78f,
+        x+s*0.13f, y+s*0.69f
     };
-    float shade[24], body[24], face[24];
-    for (int i=0; i<24; i+=2) {
-        shade[i]=p[i]; shade[i+1]=p[i+1]+s*0.035f;
-        body[i]=p[i]; body[i+1]=p[i+1]+s*0.018f;
-        face[i]=p[i]; face[i+1]=p[i+1];
+    float shadow[26];
+    for (int i = 0; i < 26; i += 2)
+    {
+        shadow[i] = p[i] + s*0.006f;
+        shadow[i+1] = p[i+1] + s*0.055f;
     }
-    FillPolygon(cv, shade, 12, RGB(0x02,0x06,0x0D), 190);
-    FillPolygon(cv, body, 12, RGB(0x05,0x3A,0x70), 255);
-    FillPolygon(cv, face, 12, RGB(0x20,0x75,0xC5), 255);
+    FillPolygon(cv, shadow, 13, RGB(0x02,0x07,0x12), 150);
+    for (int layer = 4; layer >= 1; --layer)
+    {
+        float side[26];
+        for (int i = 0; i < 26; i += 2)
+        {
+            side[i] = p[i] + s*0.002f*layer;
+            side[i+1] = p[i+1] + s*0.010f*layer;
+        }
+        FillPolygon(cv, side, 13, RGB(0x05,0x35,0x78), 225);
+    }
 
-    // Upper enamel catches the light; the lower plane stays richer and deeper.
-    const float upper[16] = {
-        x+s*0.198f,y+s*0.300f, x+s*0.360f,y+s*0.300f,
-        x+s*0.500f,y+s*0.475f, x+s*0.640f,y+s*0.300f,
-        x+s*0.802f,y+s*0.300f, x+s*0.802f,y+s*0.355f,
-        x+s*0.650f,y+s*0.355f, x+s*0.500f,y+s*0.535f
+    // Blue-to-cyan face and two restrained light-catching facets.
+    FillPolygon(cv, p, 13, RGB(0x08,0x75,0xD7));
+    const float leftFacet[8] = {
+        x+s*0.30f, y+s*0.265f,
+        x+s*0.38f, y+s*0.265f,
+        x+s*0.55f, y+s*0.495f,
+        x+s*0.46f, y+s*0.57f
     };
-    FillPolygon(cv, upper, 8, RGB(0x65,0xB5,0xF7), 210);
+    FillPolygon(cv, leftFacet, 4, RGB(0xB5,0xE8,0xFF), 85);
+    const float rightFacet[8] = {
+        x+s*0.565f, y+s*0.49f,
+        x+s*0.78f, y+s*0.235f,
+        x+s*0.85f, y+s*0.235f,
+        x+s*0.65f, y+s*0.59f
+    };
+    FillPolygon(cv, rightFacet, 4, RGB(0x9B,0xE5,0xFF), 100);
+    const float fold[6] = {
+        x+s*0.46f, y+s*0.57f,
+        x+s*0.55f, y+s*0.72f,
+        x+s*0.65f, y+s*0.59f
+    };
+    FillPolygon(cv, fold, 3, RGB(0x04,0x43,0x9A), 105);
 
-    // Fine bevel facets along the inner diagonals give the M a raised edge.
-    Line(cv,x+s*0.365f,y+s*0.302f,x+s*0.493f,y+s*0.463f,
-         std::max(0.7f,s*0.014f),RGB(0xC4,0xE5,0xFF),175);
-    Line(cv,x+s*0.635f,y+s*0.302f,x+s*0.507f,y+s*0.463f,
-         std::max(0.7f,s*0.014f),RGB(0xC4,0xE5,0xFF),175);
-    Line(cv,x+s*0.205f,y+s*0.300f,x+s*0.205f,y+s*0.675f,
-         std::max(0.6f,s*0.010f),RGB(0xA7,0xD6,0xFF),125);
-
-    // A soft restrained glow sits behind the centre, not around the whole tile.
-    Line(cv,x+s*0.500f,y+s*0.485f,x+s*0.500f,y+s*0.625f,
-         std::max(1.0f,s*0.025f),RGB(0x2D,0x91,0xF0),55);
-}// ===========================================================================
-// Fonts, window frame helpers
-// ===========================================================================
-
-static HFONT MakeFontFace(double pt, int weight, const wchar_t* face)
-{
-    int h = -(int)(pt * g_dpi / 72.0 + 0.5);
-    return CreateFontW(h, 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                       OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                       DEFAULT_PITCH | FF_DONTCARE, face);
+    Line(cv, x+s*0.30f, y+s*0.27f, x+s*0.38f, y+s*0.27f,
+         std::max(0.7f,s*0.013f), RGB(0xD8,0xF4,0xFF), 190);
+    Line(cv, x+s*0.78f, y+s*0.24f, x+s*0.85f, y+s*0.24f,
+         std::max(0.7f,s*0.013f), RGB(0xE0,0xF8,0xFF), 200);
+    Line(cv, x+s*0.85f, y+s*0.25f, x+s*0.85f, y+s*0.68f,
+         std::max(0.7f,s*0.010f), RGB(0x7B,0xC9,0xFF), 135);
 }
 
 static int CALLBACK FontFoundProc(const LOGFONTW*, const TEXTMETRICW*, DWORD, LPARAM lp)
