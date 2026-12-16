@@ -3295,9 +3295,11 @@ static void PaintToast(Canvas& cv)
         FillCircle(cv, icx, icy, Sf(10), A);
         GlyphCheck(cv, icx, icy, Sf(10), A_INK);
     }
-    int textLeft = r.left + S(g_toastError ? 48 : 46);
-    RECT tr = { textLeft, r.top, r.right - S(18), r.bottom };
-    Text(cv, g_toast, tr, g_fBodySemi, T.text, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    // Keep the message visually balanced beside the status icon.
+    int textLeft = r.left + S(g_toastError ? 46 : 44);
+    RECT tr = { textLeft, r.top + S(2), r.right - S(16), r.bottom - S(2) };
+    Text(cv, g_toast, tr, g_fBodySemi, T.text,
+         DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 }
 
 static RECT SheetRect(int w, int h)
@@ -3548,7 +3550,34 @@ static void PaintScene(Canvas& cv)
         g_hots.clear();
         g_tipText.clear();
         AddHot(all, H_OV_BG, 0, false);
-        PaintSettings(cv);
+
+        // Settings is painted into its own full-window buffer so its entire
+        // sheet (including text, controls and shadow) can fade in together,
+        // just like the layered Add/Edit Game dialog.
+        Canvas sheet(NULL, all, 0, 0);
+        PaintSettings(sheet);
+        if (cv.px && sheet.px)
+        {
+            int alpha = (int)(255.0f * overlayEase + 0.5f);
+            int left = std::max(cv.ox, all.left);
+            int top = std::max(cv.oy, all.top);
+            int right = std::min(cv.ox + cv.w, all.right);
+            int bottom = std::min(cv.oy + cv.h, all.bottom);
+            for (int py = top; py < bottom; ++py)
+            {
+                DWORD* dst = cv.px + (py - cv.oy) * cv.w + (left - cv.ox);
+                const DWORD* src = sheet.px + py * sheet.w + left;
+                for (int px = left; px < right; ++px, ++dst, ++src)
+                {
+                    unsigned sr = (*src >> 16) & 255, sg = (*src >> 8) & 255, sb = *src & 255;
+                    unsigned dr = (*dst >> 16) & 255, dg = (*dst >> 8) & 255, db = *dst & 255;
+                    unsigned rr = (sr * alpha + dr * (255 - alpha) + 127) / 255;
+                    unsigned rg = (sg * alpha + dg * (255 - alpha) + 127) / 255;
+                    unsigned rb = (sb * alpha + db * (255 - alpha) + 127) / 255;
+                    *dst = (rr << 16) | (rg << 8) | rb;
+                }
+            }
+        }
     }
     else if (g_overlay != OV_NONE)
     {
@@ -5218,8 +5247,8 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             } else g_buttonHoverProgress = hoverTarget;
             if (g_themeFade > 0) { g_themeFade = std::max(0, g_themeFade - 18); active = true; }
             if (g_overlay != OV_NONE && g_overlayProgress < 1.0f) {
-                // Give the overlay enough time for the scale and opacity changes to read clearly.
-                g_overlayProgress = std::min(1.0f, g_overlayProgress + 0.05f);
+                // Match the Add/Edit Game entrance: 17 steps at the 15 ms animation cadence.
+                g_overlayProgress = std::min(1.0f, g_overlayProgress + (1.0f / 17.0f));
                 active = true;
             }
             for (int i = 0; i < 4; ++i) if (g_togglePosition[i] >= 0.0f) {
