@@ -3626,10 +3626,10 @@ static void PaintScene(Canvas& cv)
             int alpha = (int)(255.0f * overlayEase + 0.5f);
             const unsigned invAlpha = 255u - (unsigned)alpha;
             RECT blend = {
-                std::max(paintRect.left, cv.ox),
-                std::max(paintRect.top, cv.oy),
-                std::min(paintRect.right, cv.ox + cv.w),
-                std::min(paintRect.bottom, cv.oy + cv.h)
+                std::max<LONG>(paintRect.left, (LONG)cv.ox),
+                std::max<LONG>(paintRect.top, (LONG)cv.oy),
+                std::min<LONG>(paintRect.right, (LONG)cv.ox + (LONG)cv.w),
+                std::min<LONG>(paintRect.bottom, (LONG)cv.oy + (LONG)cv.h)
             };
             if (!BlendCanvases(cv, blend.left, blend.top,
                                blend.right - blend.left, blend.bottom - blend.top,
@@ -4128,9 +4128,10 @@ static void PaintEditOverlay(Canvas& cv)
     RECT sheetScreen = { st->x - margin, st->y - margin,
                          st->x + st->width + margin, st->y + st->height + margin };
     RECT overlap = {
-        std::max(sheetScreen.left, cv.ox), std::max(sheetScreen.top, cv.oy),
-        std::min(sheetScreen.right, cv.ox + cv.w),
-        std::min(sheetScreen.bottom, cv.oy + cv.h)
+        std::max<LONG>(sheetScreen.left, (LONG)cv.ox),
+        std::max<LONG>(sheetScreen.top, (LONG)cv.oy),
+        std::min<LONG>(sheetScreen.right, (LONG)cv.ox + (LONG)cv.w),
+        std::min<LONG>(sheetScreen.bottom, (LONG)cv.oy + (LONG)cv.h)
     };
     if (overlap.right > overlap.left && overlap.bottom > overlap.top)
     {
