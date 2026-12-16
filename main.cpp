@@ -4660,6 +4660,7 @@ static void OnClick(int id, int data, POINT pt)
             int width = g_glassOpacitySlider.right - g_glassOpacitySlider.left;
             if (width > 0) {
                 g_set.glassOpacity = ClampI((pt.x - g_glassOpacitySlider.left) * 100 / width, 0, 100);
+                ApplyMainWindowGlass();
                 SettingsChanged(false);
             }
         }
@@ -4682,6 +4683,7 @@ static void OnClick(int id, int data, POINT pt)
         d.winX = g_set.winX; d.winY = g_set.winY; d.winW = g_set.winW; d.winH = g_set.winH; d.winMax = g_set.winMax;
         d.filter = g_set.filter;
         g_set = d;
+        ApplyMainWindowGlass();
         SettingsChanged(true);
         RebuildView();
         break;
@@ -4974,7 +4976,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             int width = g_glassOpacitySlider.right - g_glassOpacitySlider.left;
             if (width > 0) {
                 g_set.glassOpacity = ClampI((p.x - g_glassOpacitySlider.left) * 100 / width, 0, 100);
-                ApplyTheme();
+                ApplyMainWindowGlass();
                 Repaint();
             }
             return 0;
