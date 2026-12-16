@@ -139,9 +139,9 @@ jobs:
           target_commitish: ${{ github.sha }}
           generate_release_notes: false
           body: |
-            A lightweight Windows game launcher for organizing and launching your PC game library.
+            Mitto is a lightweight Windows game launcher that brings games from different sources into one customizable library. Organize your collection, add custom artwork, track play time, and launch games from a clean desktop interface.
 
-            Download `Mitto.exe` below to get started.
+            Mitto 1.0.0 is the first stable release. Download `Mitto.exe` below to get started.
           draft: false
           prerelease: false
           files: Mitto.exe
