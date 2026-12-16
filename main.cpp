@@ -1383,7 +1383,7 @@ static void DrawLogo(Canvas& cv, int x, int y, int size)
         x+s*0.50f, y+s*0.70f,
         x+s*0.595f, y+s*0.555f
     };
-    FillPolygon(cv, centreFold, 3, RGB(0x1E,0x4770), 72);
+    FillPolygon(cv, centreFold, 3, RGB(0x1E,0x47,0x70), 72);
 
     // Hairline edge catches: enough to suggest machined edges, never chrome.
     Line(cv, x+s*0.205f, y+s*0.27f, x+s*0.205f, y+s*0.73f,
