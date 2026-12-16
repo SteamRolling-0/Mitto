@@ -2144,6 +2144,7 @@ static int  g_capHover = 0, g_capPressed = 0;
 static std::vector<Hot> g_hots;
 static int  g_hoverId = H_NONE, g_hoverData = -1, g_pressId = H_NONE, g_pressData = -1;
 static float g_buttonHoverProgress = 0.0f;
+static int g_buttonAnimId = H_NONE, g_buttonAnimData = -1;
 static Scroller g_gridScroll = { 0, 0, 0, 0 }, g_panelScroll = { 0, 0, 0, 0 };
 static int  g_drag = 0, g_dragY0 = 0;
 static float g_dragPos0 = 0, g_dragScale[2] = { 1, 1 };
@@ -2438,7 +2439,8 @@ static void Button(Canvas& cv, const RECT& r, const std::wstring& label, int sty
         COLORREF top = Mix(fill, C_WHITE, highlight);
         COLORREF bottom = Mix(fill, C_BLACK, shade);
         RECT visual = r;
-        float lift = g_buttonHoverProgress * (hov ? Sf(1.0f) : 0.0f);
+        bool animatingThis = hotId == g_buttonAnimId && data == g_buttonAnimData;
+        float lift = animatingThis ? g_buttonHoverProgress * Sf(1.0f) : 0.0f;
         if (prs) lift = -Sf(1.0f);
         if (lift != 0.0f) {
             InflateRect(&visual, (int)(lift * 0.45f), (int)(lift * 0.45f));
@@ -4692,6 +4694,7 @@ static void UpdateHover(POINT p)
             RepaintRect(g_hots[i].vis);
     g_hoverId = id;
     g_hoverData = data;
+    if (id != H_NONE) { g_buttonAnimId = id; g_buttonAnimData = data; }
     SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
 }
 
