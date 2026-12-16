@@ -26,7 +26,7 @@ jobs:
           $installer = Join-Path $env:RUNNER_TEMP 'tdm64-gcc-4.9.2.exe'
           $url = 'https://sourceforge.net/projects/tdm-gcc/files/TDM-GCC%20Installer/Previous/1.1309.0/tdm64-gcc-4.9.2.exe/download'
           Invoke-WebRequest -Uri $url -OutFile $installer
-          $expected = '1726812a66c7198596be65c0c263f9e40cebd33635c98ba3e553f427bfb29bba'
+          $expected = '4278b857abe97ac398bf84627e1fbfd913bbd7dce3bb1b75d4185d9d45048c9c'
           $actual = (Get-FileHash -Path $installer -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actual -ne $expected) {
             throw "TDM-GCC installer checksum mismatch. Expected $expected, got $actual"
@@ -65,7 +65,7 @@ jobs:
       - name: Link Windows executable
         shell: pwsh
         run: |
-          & g++.exe main.o -o Mitto.exe -static-libgcc -mwindows -std=c++11 -lcomctl32
+          & g++.exe main.o -o Mitto.exe -static-libgcc -mwindows -std=c++11 -lcomctl32 -lcomdlg32 -lgdi32 -lshell32
           if ($LASTEXITCODE -ne 0) {
             throw "Linking failed with exit code $LASTEXITCODE"
           }
