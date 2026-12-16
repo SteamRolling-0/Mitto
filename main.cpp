@@ -5306,13 +5306,26 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             {
                 RECT client;
                 GetClientRect(h, &client);
-                RECT panel = SheetRect(std::min(S(700), (int)(client.right - client.left) - S(24)),
-                                       g_shortH ? S(680) : S(940));
+                RECT panel;
+                int margin = S(56);
+                if (g_overlay == OV_EDIT && g_editDlg)
+                {
+                    panel.left = g_editDlg->x;
+                    panel.top = g_editDlg->y;
+                    panel.right = panel.left + g_editDlg->width;
+                    panel.bottom = panel.top + g_editDlg->height;
+                    margin = S(16);
+                }
+                else
+                {
+                    panel = SheetRect(std::min(S(700), (int)(client.right - client.left) - S(24)),
+                                      g_shortH ? S(680) : S(940));
+                }
                 RECT dirty = {
-                    std::max(client.left, panel.left - S(56)),
-                    std::max(client.top, panel.top - S(56)),
-                    std::min(client.right, panel.right + S(56)),
-                    std::min(client.bottom, panel.bottom + S(56))
+                    std::max(client.left, panel.left - margin),
+                    std::max(client.top, panel.top - margin),
+                    std::min(client.right, panel.right + margin),
+                    std::min(client.bottom, panel.bottom + margin)
                 };
                 InvalidateRect(h, &dirty, FALSE);
             }
