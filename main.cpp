@@ -1318,78 +1318,49 @@ static void DrawLogo(Canvas& cv, int x, int y, int size)
     const float s = (float)size;
     RECT tile = { x, y, x + size, y + size };
 
-    // Dark glass tile with a restrained blue edge glow.
-    FillRoundRect(cv, tile, s * 0.23f,
-                  RGB(0x0B,0x12,0x20), 255, RGB(0x05,0x09,0x12), 2);
-    FillCircle(cv, x+s*0.56f, y+s*0.47f, s*0.39f, RGB(0x08,0x55,0xB5), 22, &tile, s*0.23f);
-    FillCircle(cv, x+s*0.56f, y+s*0.47f, s*0.27f, RGB(0x08,0x79,0xD8), 12, &tile, s*0.23f);
-    StrokeRoundRect(cv, tile, s * 0.23f, std::max(1.0f, s * 0.012f),
-                    RGB(0x4D,0x91,0xD4), 48);
+    // Quiet charcoal tile; the mark carries the identity, not the effects.
+    FillRoundRect(cv, tile, s * 0.22f,
+                  RGB(0x0C,0x13,0x20), 255, RGB(0x06,0x0B,0x13), 2);
 
-    // One continuous, rising ribbon: the open left sweep and high right
-    // shoulder give the M a sense of acceleration rather than a static typeface.
-    const float p[26] = {
-        x+s*0.13f, y+s*0.69f,
-        x+s*0.30f, y+s*0.25f,
-        x+s*0.38f, y+s*0.25f,
-        x+s*0.56f, y+s*0.49f,
-        x+s*0.78f, y+s*0.22f,
-        x+s*0.86f, y+s*0.22f,
-        x+s*0.86f, y+s*0.70f,
-        x+s*0.72f, y+s*0.81f,
-        x+s*0.72f, y+s*0.51f,
-        x+s*0.55f, y+s*0.72f,
-        x+s*0.37f, y+s*0.51f,
-        x+s*0.24f, y+s*0.78f,
-        x+s*0.13f, y+s*0.69f
+    // A balanced, custom M. Equal side stems and a centered valley keep
+    // the silhouette optically centered at both small and large sizes.
+    const float p[24] = {
+        x+s*0.19f, y+s*0.70f,
+        x+s*0.19f, y+s*0.30f,
+        x+s*0.34f, y+s*0.30f,
+        x+s*0.50f, y+s*0.49f,
+        x+s*0.66f, y+s*0.30f,
+        x+s*0.81f, y+s*0.30f,
+        x+s*0.81f, y+s*0.70f,
+        x+s*0.66f, y+s*0.70f,
+        x+s*0.66f, y+s*0.49f,
+        x+s*0.50f, y+s*0.65f,
+        x+s*0.34f, y+s*0.49f,
+        x+s*0.34f, y+s*0.70f
     };
-    float shadow[26];
-    for (int i = 0; i < 26; i += 2)
+
+    float shadow[24];
+    for (int i = 0; i < 24; i += 2)
     {
-        shadow[i] = p[i] + s*0.006f;
-        shadow[i+1] = p[i+1] + s*0.055f;
+        shadow[i] = p[i];
+        shadow[i+1] = p[i+1] + s*0.025f;
     }
-    FillPolygon(cv, shadow, 13, RGB(0x02,0x07,0x12), 150);
-    for (int layer = 4; layer >= 1; --layer)
+    FillPolygon(cv, shadow, 12, RGB(0x02,0x06,0x0D), 115);
+
+    float depth[24];
+    for (int i = 0; i < 24; i += 2)
     {
-        float side[26];
-        for (int i = 0; i < 28; i += 2)
-        {
-            side[i] = p[i] + s*0.002f*layer;
-            side[i+1] = p[i+1] + s*0.010f*layer;
-        }
-        FillPolygon(cv, side, 13, RGB(0x05,0x35,0x78), 225);
+        depth[i] = p[i];
+        depth[i+1] = p[i+1] + s*0.012f;
     }
+    FillPolygon(cv, depth, 12, RGB(0x05,0x3C,0x78), 220);
+    FillPolygon(cv, p, 12, RGB(0x28,0x8B,0xE8));
 
-    // Blue-to-cyan face and two restrained light-catching facets.
-    FillPolygon(cv, p, 13, RGB(0x08,0x75,0xD7));
-    const float leftFacet[8] = {
-        x+s*0.30f, y+s*0.265f,
-        x+s*0.38f, y+s*0.265f,
-        x+s*0.55f, y+s*0.495f,
-        x+s*0.46f, y+s*0.57f
-    };
-    FillPolygon(cv, leftFacet, 4, RGB(0xB5,0xE8,0xFF), 85);
-    const float rightFacet[8] = {
-        x+s*0.565f, y+s*0.49f,
-        x+s*0.78f, y+s*0.235f,
-        x+s*0.85f, y+s*0.235f,
-        x+s*0.65f, y+s*0.59f
-    };
-    FillPolygon(cv, rightFacet, 4, RGB(0x9B,0xE5,0xFF), 100);
-    const float fold[6] = {
-        x+s*0.46f, y+s*0.57f,
-        x+s*0.55f, y+s*0.72f,
-        x+s*0.65f, y+s*0.59f
-    };
-    FillPolygon(cv, fold, 3, RGB(0x04,0x43,0x9A), 105);
-
-    Line(cv, x+s*0.30f, y+s*0.27f, x+s*0.38f, y+s*0.27f,
-         std::max(0.7f,s*0.013f), RGB(0xD8,0xF4,0xFF), 190);
-    Line(cv, x+s*0.78f, y+s*0.24f, x+s*0.85f, y+s*0.24f,
-         std::max(0.7f,s*0.013f), RGB(0xE0,0xF8,0xFF), 200);
-    Line(cv, x+s*0.85f, y+s*0.25f, x+s*0.85f, y+s*0.68f,
-         std::max(0.7f,s*0.010f), RGB(0x7B,0xC9,0xFF), 135);
+    // A restrained top-edge catchlight gives the mark a little lift.
+    Line(cv, x+s*0.205f, y+s*0.315f, x+s*0.325f, y+s*0.315f,
+         std::max(0.7f,s*0.010f), RGB(0xB8,0xE0,0xFF), 125);
+    Line(cv, x+s*0.675f, y+s*0.315f, x+s*0.795f, y+s*0.315f,
+         std::max(0.7f,s*0.010f), RGB(0xB8,0xE0,0xFF), 125);
 }
 
 // ===========================================================================
