@@ -1370,7 +1370,7 @@ static void DrawLogo(Canvas& cv, int x, int y, int size)
         x+s*0.495f, y+s*0.485f,
         x+s*0.405f, y+s*0.555f
     };
-    FillPolygon(cv, leftPlane, 4, RGB(0xA0,0xBEDA), 72);
+    FillPolygon(cv, leftPlane, 4, RGB(0xA0,0xBE,0xDA), 72);
     const float rightPlane[8] = {
         x+s*0.505f, y+s*0.485f,
         x+s*0.655f, y+s*0.265f,
@@ -1393,7 +1393,7 @@ static void DrawLogo(Canvas& cv, int x, int y, int size)
     Line(cv, x+s*0.35f, y+s*0.28f, x+s*0.50f, y+s*0.50f,
          std::max(0.7f,s*0.010f), RGB(0xC0,0xD4,0xE5), 118);
     Line(cv, x+s*0.50f, y+s*0.50f, x+s*0.65f, y+s*0.28f,
-         std::max(0.7f,s*0.010f), RGB(0xB3,0xCBE0), 100);
+         std::max(0.7f,s*0.010f), RGB(0xB3,0xCB,0xE0), 100);
 }
 
 // ===========================================================================
