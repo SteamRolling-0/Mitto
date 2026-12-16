@@ -150,10 +150,10 @@ static const int THEME_COUNT = sizeof(kThemes) / sizeof(kThemes[0]);
 
 struct Accent { const wchar_t* name; COLORREF color; };
 static const Accent kAccents[] = {
-    { L"Indigo", RGB(0x63,0x66,0xF1) }, { L"Blue",   RGB(0x3B,0x82,0xF6) },
-    { L"Cyan",   RGB(0x06,0xB6,0xD4) }, { L"Green",  RGB(0x22,0xC5,0x5E) },
-    { L"Gold",   RGB(0xEA,0xB3,0x08) }, { L"Orange", RGB(0xF9,0x73,0x16) },
-    { L"Red",    RGB(0xEF,0x44,0x44) }, { L"Pink",   RGB(0xEC,0x48,0x99) },
+    { L"Indigo", RGB(0x58,0x5B,0xD8) }, { L"Blue",   RGB(0x2F,0x70,0xD8) },
+    { L"Cyan",   RGB(0x08,0x98,0xB5) }, { L"Green",  RGB(0x1D,0xA5,0x55) },
+    { L"Gold",   RGB(0xC5,0x91,0x08) }, { L"Orange", RGB(0xD9,0x61,0x1D) },
+    { L"Red",    RGB(0xD4,0x3F,0x42) }, { L"Pink",   RGB(0xD0,0x3D,0x88) },
 };
 static const int ACCENT_COUNT = sizeof(kAccents) / sizeof(kAccents[0]);
 
@@ -834,8 +834,11 @@ static void FillRoundRect(Canvas& cv, const RECT& r, float rad, COLORREF c1, int
 // Premium accent surface: a soft highlight at the top fading into a richer shade below.
 static void AccentFill(Canvas& cv, const RECT& r, float rad, bool hover = false, bool pressed = false)
 {
-    COLORREF top = Mix(A, C_WHITE, hover ? 0.38 : 0.30);
-    COLORREF bottom = Mix(A, C_BLACK, pressed ? 0.22 : 0.10);
+    // A richer, restrained gradient: brighter at the top, deeper toward the base.
+    double highlight = pressed ? 0.24 : (hover ? 0.40 : 0.33);
+    double shade = pressed ? 0.28 : (hover ? 0.15 : 0.21);
+    COLORREF top = Mix(A, C_WHITE, highlight);
+    COLORREF bottom = Mix(A, C_BLACK, shade);
     FillRoundRect(cv, r, rad, top, 255, bottom, 2);
 }
 
