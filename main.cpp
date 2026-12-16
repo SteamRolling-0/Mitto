@@ -2150,6 +2150,7 @@ static DWORD g_overlayStartTick = 0;
 static bool g_modalShade = false;
 struct EditDlgState;
 static EditDlgState* g_editDlg = NULL;
+static WNDPROC g_oldDlgEditProc = NULL;
 static unsigned g_confirmUid = 0, g_menuUid = 0;
 static std::wstring g_toast;
 static bool g_toastError = false;
@@ -4151,6 +4152,21 @@ static void CloseEditOverlay(bool save)
     Repaint();
 }
 
+static LRESULT CALLBACK EditControlSubProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg == WM_KEYDOWN && g_editDlg)
+    {
+        int id = GetDlgCtrlID(h);
+        if (wp == VK_ESCAPE) { CloseEditOverlay(false); return 0; }
+        if (wp == VK_RETURN && id != ID_NOTES)
+        {
+            DlgCommand(g_hMain, g_editDlg, DB_SAVE);
+            return 0;
+        }
+    }
+    return CallWindowProcW(g_oldDlgEditProc, h, msg, wp, lp);
+}
+
 static void StartEditOverlay(const Game& source, bool isNew)
 {
     if (g_editDlg) CloseEditOverlay(false);
@@ -4168,6 +4184,12 @@ static void StartEditOverlay(const Game& source, bool isNew)
     st->compact = (client.bottom - client.top) < S(740) || (client.right - client.left) < S(880);
     g_editDlg = st;
     BuildEditDlg(g_hMain, st);
+    for (size_t i = 0; i < st->fields.size(); ++i)
+    {
+        if (!g_oldDlgEditProc)
+            g_oldDlgEditProc = (WNDPROC)GetWindowLongPtrW(st->fields[i].edit, GWLP_WNDPROC);
+        SetWindowLongPtrW(st->fields[i].edit, GWLP_WNDPROC, (LONG_PTR)EditControlSubProc);
+    }
     PositionEditOverlay();
     g_overlay = OV_EDIT;
     g_overlayProgress = 0.0f;
@@ -5104,6 +5126,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         if (wp != SIZE_MINIMIZED)
         {
             Layout(LOWORD(lp), HIWORD(lp));
+            if (g_editDlg) PositionEditOverlay();
             Repaint();
             if (g_hSearch) InvalidateRect(g_hSearch, NULL, TRUE);
         }
@@ -5152,6 +5175,12 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             SetBkColor((HDC)wp, T.raised);
             return (LRESULT)g_brRaised;
         }
+        if (g_editDlg)
+        {
+            SetTextColor((HDC)wp, T.text);
+            SetBkColor((HDC)wp, T.base);
+            return (LRESULT)g_brBase;
+        }
         break;
 
     case WM_SETCURSOR:
@@ -5170,6 +5199,18 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     {
         POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         SetCaptionHover(0);
+        if (g_editDlg)
+        {
+            int hv = DlgButtonAt(g_editDlg, POINT{ p.x - g_editDlg->x, p.y - g_editDlg->y });
+            if (hv != g_editDlg->hover)
+            {
+                g_editDlg->hover = hv;
+                Repaint();
+            }
+            TRACKMOUSEEVENT track = { sizeof(track), TME_LEAVE, h, 0 };
+            TrackMouseEvent(&track);
+            return 0;
+        }
         if (g_accentDrag)
         {
             SetCustomHueAtX(p.x);
@@ -5196,6 +5237,16 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_LBUTTONDOWN:
     {
         POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        if (g_editDlg)
+        {
+            EditDlgState* st = g_editDlg;
+            POINT local = { p.x - st->x, p.y - st->y };
+            st->press = DlgButtonAt(st, local);
+            if (st->press) { SetCapture(h); Repaint(); }
+            for (size_t i = 0; i < st->fields.size(); ++i)
+                if (PtInRect(&st->fields[i].box, local)) { SetFocus(st->fields[i].edit); break; }
+            return 0;
+        }
         if (SearchShown() && PtInRect(&g_rcSearch, p) && g_overlay == OV_NONE) { SetFocus(g_hSearch); return 0; }
         SetFocus(h);
         const Hot* ht = HotAt(p);
@@ -5224,6 +5275,24 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_LBUTTONUP:
     {
         POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        if (g_editDlg && g_editDlg->press)
+        {
+            EditDlgState* st = g_editDlg;
+            int id = st->press;
+            st->press = 0;
+            if (GetCapture() == h) ReleaseCapture();
+            POINT local = { p.x - st->x, p.y - st->y };
+            if (DlgButtonAt(st, local) == id)
+            {
+                bool hasCustom = !st->pendingCover.empty();
+                int kind = COVER_AUTO;
+                FindCoverSource(st->preview, kind);
+                if (id != DB_COVER_AUTO || hasCustom || kind == COVER_CUSTOM)
+                    DlgCommand(h, st, id);
+            }
+            Repaint();
+            return 0;
+        }
         if (g_accentDrag) { g_accentDrag = false; ReleaseCapture(); g_covers.clear(); SaveSettings(); Repaint(); return 0; }
         if (g_drag) { g_drag = 0; ReleaseCapture(); Repaint(); return 0; }
         int id = g_pressId, data = g_pressData;
@@ -5276,6 +5345,12 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 
     case WM_KEYDOWN:
     {
+        if (g_editDlg)
+        {
+            if (wp == VK_ESCAPE) CloseEditOverlay(false);
+            else if (wp == VK_RETURN) DlgCommand(h, g_editDlg, DB_SAVE);
+            return 0;
+        }
         if (g_overlay != OV_NONE)
         {
             if (wp == VK_ESCAPE) CloseOverlay();
@@ -5308,6 +5383,25 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_COMMAND:
     {
         int id = LOWORD(wp);
+        if (g_editDlg)
+        {
+            if (HIWORD(wp) == EN_SETFOCUS || HIWORD(wp) == EN_KILLFOCUS)
+            {
+                Repaint();
+                return 0;
+            }
+            if (HIWORD(wp) == EN_CHANGE)
+            {
+                if (id == ID_EXE || id == ID_DIR) g_editDlg->missingConfirmed = false;
+                if (!g_editDlg->error.empty() && id == ID_EXE) g_editDlg->error.clear();
+                if (id == ID_NAME || id == ID_EXE || id == ID_GENRE || id == ID_DEV)
+                    SetTimer(h, 5, 350, NULL);
+                Repaint();
+                return 0;
+            }
+            if (id == IDOK) { DlgCommand(h, g_editDlg, DB_SAVE); return 0; }
+            if (id == IDCANCEL) { CloseEditOverlay(false); return 0; }
+        }
         if (id == 101 && HIWORD(wp) == EN_CHANGE)
         {
             g_gridScroll.pos = g_gridScroll.target = 0;
@@ -5368,6 +5462,12 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             if (!moving) KillTimer(h, TIMER_SCROLL);
         }
         else if (wp == TIMER_CLOCK) Repaint();
+        else if (wp == 5 && g_editDlg)
+        {
+            KillTimer(h, 5);
+            DlgSyncPreview(g_editDlg);
+            Repaint();
+        }
         else if (wp == TIMER_ANIM) {
             bool active = false;
             float hoverTarget = g_hoverId == H_NONE ? 0.0f : 1.0f;
@@ -5390,7 +5490,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 if (std::fabs(d) < 0.008f) g_togglePosition[i] = target ? 1.0f : 0.0f;
                 else { g_togglePosition[i] += d * 0.34f; active = true; }
             }
-            if (g_overlay == OV_SETTINGS && g_overlayProgress < 1.0f)
+            if ((g_overlay == OV_SETTINGS || g_overlay == OV_EDIT) && g_overlayProgress < 1.0f)
             {
                 RECT client;
                 GetClientRect(h, &client);
@@ -5416,6 +5516,24 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_DROPFILES:
     {
         HDROP drop = (HDROP)wp;
+        if (g_editDlg)
+        {
+            wchar_t path[MAX_PATH * 4] = L"";
+            if (DragQueryFileW(drop, 0, path, MAX_PATH * 4))
+            {
+                std::wstring file = path;
+                if (IsImageFile(file)) DlgSetCover(h, g_editDlg, file);
+                else if (FileExists(file))
+                {
+                    SetWindowTextW(g_editDlg->hExe, file.c_str());
+                    if (Trim(GetText(g_editDlg->hName)).empty())
+                        SetWindowTextW(g_editDlg->hName, StemOf(file).c_str());
+                    DlgSyncPreview(g_editDlg);
+                }
+            }
+            DragFinish(drop);
+            return 0;
+        }
         POINT pt;
         DragQueryPoint(drop, &pt);
         std::vector<std::wstring> files;
@@ -5449,6 +5567,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 
     case WM_DESTROY:
     {
+        if (g_editDlg) CloseEditOverlay(false);
         // credit play time for games still running, remember the window
         for (size_t i = 0; i < g_running.size(); ++i)
         {
