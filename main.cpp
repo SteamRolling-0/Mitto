@@ -4919,6 +4919,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     {
         POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         ScreenToClient(h, &p);
+        if (g_overlay == OV_EDIT) return HTCLIENT;
         RECT rc;
         GetClientRect(h, &rc);
         if (!IsZoomed(h) && !g_fullscreen)
