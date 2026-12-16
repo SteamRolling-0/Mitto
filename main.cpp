@@ -3282,10 +3282,10 @@ static void PaintSettings(Canvas& cv)
 {
     // Compact variant for short windows (e.g. 800x600 screens): tighter spacing, no descriptions.
     const bool c = g_shortH;
-    const int labelGap = c ? S(18) : S(21), sectionGap = c ? S(10) : S(17);
+    const int labelGap = c ? S(14) : S(19), sectionGap = c ? S(6) : S(12);
     RECT cl;
     GetClientRect(g_hMain, &cl);
-    RECT r = SheetRect(std::min(S(660), (int)(cl.right - cl.left) - S(32)), c ? S(600) : S(940));
+    RECT r = SheetRect(std::min(S(700), (int)(cl.right - cl.left) - S(24)), c ? S(680) : S(940));
     Sheet(cv, r);
     AddHot(r, H_OV_PANEL, 0, false);
     int pad = c ? S(24) : S(34);
@@ -3297,7 +3297,7 @@ static void PaintSettings(Canvas& cv)
     if (Hovered(H_OV_CLOSE)) FillRoundRect(cv, close, Sf(9), T.raised);
     GlyphClose(cv, (close.left + close.right) * 0.5f, (close.top + close.bottom) * 0.5f, Sf(11), T.muted, Sf(1.6f));
     AddHot(close, H_OV_CLOSE);
-    y += c ? S(42) : S(52);
+    y += c ? S(36) : S(46);
 
     // accent colour
     SectionLabel(cv, x0, y, x1, L"ACCENT COLOUR");
@@ -3363,21 +3363,22 @@ static void PaintSettings(Canvas& cv)
     FillCircle(cv, (float)markerX, markerY, Sf(5), cc);
     RECT hueHit = { x0, y - S(7), x1, y + S(25) };
     AddHot(hueHit, H_SET_HUE);
-    y += S(29) + sectionGap;
+    y += (c ? S(22) : S(29)) + sectionGap;
 
     // background
     SectionLabel(cv, x0, y, x1, L"BACKGROUND");
     y += labelGap;
-    int bw = ((x1 - x0) - 3 * S(12)) / 4;
-    int tileH = c ? S(48) : S(72);
+    int themeCols = c ? 8 : 4;
+    int bw = ((x1 - x0) - (themeCols - 1) * S(6)) / themeCols;
+    int tileH = c ? S(42) : S(62);
     for (int i = 0; i < THEME_COUNT; ++i)
     {
         const Palette& p = kThemes[i];
-        int col = i % 4, row = i / 4;
-        RECT b = { x0 + col * (bw + S(12)), y + row * (tileH + S(5)),
-                   x0 + col * (bw + S(12)) + bw, y + row * (tileH + S(5)) + tileH };
+        int col = i % themeCols, row = i / themeCols;
+        RECT b = { x0 + col * (bw + S(c ? 6 : 12)), y + row * (tileH + S(5)),
+                   x0 + col * (bw + S(c ? 6 : 12)) + bw, y + row * (tileH + S(5)) + tileH };
         bool sel = g_set.theme == i, h = Hovered(H_SET_THEME, i);
-        RECT prev = { b.left, b.top, b.right, b.bottom - (c ? S(16) : S(22)) };
+        RECT prev = { b.left, b.top, b.right, b.bottom - (c ? S(12) : S(20)) };
         FillRoundRect(cv, prev, Sf(10), p.base);
         RECT side = { prev.left, prev.top, prev.left + S(22), prev.bottom };
         cv.PushClip(side);
@@ -3390,11 +3391,11 @@ static void PaintSettings(Canvas& cv)
             if (cd.right < prev.right - S(4)) FillRoundRect(cv, cd, Sf(3), k == 0 ? A : p.raised);
         }
         StrokeRoundRect(cv, prev, Sf(10), sel ? Sf(2) : 1.0f, sel ? A : (h ? T.muted : T.line));
-        RECT lr = { b.left, b.bottom - (c ? S(16) : S(22)), b.right, b.bottom };
+        RECT lr = { b.left, b.bottom - (c ? S(12) : S(20)), b.right, b.bottom };
         Text(cv, p.name, lr, sel ? g_fSmallSemi : g_fSmall, sel ? T.text : T.muted, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         AddHot(b, H_SET_THEME, i);
     }
-    y += 2 * tileH + S(5) + sectionGap;
+    y += (c ? tileH : 2 * tileH + S(5)) + sectionGap;
 
     // acrylic / liquid glass
     SectionLabel(cv, x0, y, x1, L"ACRYLIC / LIQUID GLASS");
@@ -3406,7 +3407,7 @@ static void PaintSettings(Canvas& cv)
         RECT tg = { x1 - S(44), y + S(6), x1, y + S(28) };
         Toggle(cv, tg, g_set.acrylic, Hovered(H_SET_GLASS, 0));
         AddHot(row, H_SET_GLASS, 0);
-        y += S(38);
+        y += c ? S(28) : S(34);
         RECT label = { x0, y, x1, y + S(20) };
         Text(cv, L"Transparency", label, g_fSmallSemi, g_set.acrylic ? T.text : T.faint,
              DT_LEFT | DT_VCENTER | DT_SINGLELINE);
@@ -3414,7 +3415,7 @@ static void PaintSettings(Canvas& cv)
         RECT value = { x1 - S(52), y, x1, y + S(20) };
         Text(cv, pct, value, g_fSmallSemi, g_set.acrylic ? A : T.muted,
              DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
-        y += S(24);
+        y += c ? S(18) : S(22);
         g_glassOpacitySlider = { x0, y, x1, y + S(12) };
         FillRoundRect(cv, g_glassOpacitySlider, Sf(6), T.raised);
         int fillW = (x1 - x0) * g_set.glassOpacity / 100;
@@ -3430,7 +3431,7 @@ static void PaintSettings(Canvas& cv)
             RECT disabled = g_glassOpacitySlider;
             FillRoundRect(cv, disabled, Sf(6), T.base, 90);
         }
-        y += S(22) + sectionGap;
+        y += (c ? S(16) : S(22)) + sectionGap;
     }
 
     // cover size  |  details panel  (side by side)
@@ -3460,7 +3461,7 @@ static void PaintSettings(Canvas& cv)
     // toggles
     SectionLabel(cv, x0, y, x1, L"BEHAVIOUR");
     y += c ? S(14) : S(18);
-    int rowH = c ? S(30) : S(50);
+    int rowH = c ? S(25) : S(46);
     const wchar_t* names[4] = { L"Show titles under covers", L"Minimize while playing", L"Confirm before removing", L"Show search bar" };
     const wchar_t* descs[4] = { L"Display each game's title and last-played date beneath its cover",
                                 L"Minimise Mitto when a game launches and restore it when the game closes",
@@ -3491,7 +3492,7 @@ static void PaintSettings(Canvas& cv)
     }
 
     // footer
-    int fb = c ? S(18) : S(30), fh = c ? S(38) : S(42);
+    int fb = c ? S(12) : S(24), fh = c ? S(34) : S(40);
     RECT reset = { x0 - S(10), r.bottom - fb - fh, x0 + S(150), r.bottom - fb };
     Button(cv, reset, L"Reset to defaults", BS_GHOST, H_SET_RESET, 0, g_fSmallSemi);
     RECT done = { x1 - S(120), reset.top, x1, reset.bottom };
