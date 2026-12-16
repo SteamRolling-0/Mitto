@@ -2142,6 +2142,7 @@ static int  g_drag = 0, g_dragY0 = 0;
 static float g_dragPos0 = 0, g_dragScale[2] = { 1, 1 };
 static int  g_overlay = OV_NONE;
 static float g_overlayProgress = 1.0f;
+static DWORD g_overlayStartTick = 0;
 static bool g_modalShade = false;
 static unsigned g_confirmUid = 0, g_menuUid = 0;
 static std::wstring g_toast;
@@ -3590,14 +3591,15 @@ static void PaintScene(Canvas& cv)
                 {
                     DWORD* dst = cv.px + (size_t)(y - cv.oy) * cv.w + (blendRect.left - cv.ox);
                     DWORD* src = sheet.px + (size_t)(y - sheet.oy) * sheet.w + (blendRect.left - sheet.ox);
+                    const unsigned invAlpha = 255u - (unsigned)alpha;
                     for (int x = blendRect.left; x < blendRect.right; ++x, ++src, ++dst)
                     {
-                        unsigned sr = (*src >> 16) & 255, sg = (*src >> 8) & 255, sb = *src & 255;
-                        unsigned dr = (*dst >> 16) & 255, dg = (*dst >> 8) & 255, db = *dst & 255;
-                        unsigned rr = (sr * alpha + dr * (255 - alpha) + 127) / 255;
-                        unsigned rg = (sg * alpha + dg * (255 - alpha) + 127) / 255;
-                        unsigned rb = (sb * alpha + db * (255 - alpha) + 127) / 255;
-                        *dst = (rr << 16) | (rg << 8) | rb;
+                        // Blend packed channels without per-channel divisions.
+                        unsigned rb = (((*src & 0x00FF00FFu) * (unsigned)alpha) +
+                                       ((*dst & 0x00FF00FFu) * invAlpha)) >> 8;
+                        unsigned g = (((*src & 0x0000FF00u) * (unsigned)alpha) +
+                                      ((*dst & 0x0000FF00u) * invAlpha)) >> 8;
+                        *dst = (rb & 0x00FF00FFu) | (g & 0x0000FF00u);
                     }
                 }
             }
@@ -3637,7 +3639,8 @@ struct EditDlgState
     Game* game;
     Game  preview;           // copy used to render the live cover preview
     bool  isNew, ok, done, missingConfirmed, compact, animating;
-    int   width, height, hover, press, animFrame, animFrames, animX, animY, animStartY;
+    int   width, height, hover, press, animX, animY, animStartY;
+    DWORD animStartTick;
     HWND  hName, hExe, hArgs, hDir, hGenre, hDev, hNotes;
     std::vector<DlgField> fields;
     std::vector<DlgBtn> buttons;
@@ -3647,7 +3650,7 @@ struct EditDlgState
     std::wstring error;
 
     EditDlgState() : game(NULL), isNew(false), ok(false), done(false), missingConfirmed(false), compact(false), animating(false),
-                     width(0), height(0), hover(0), press(0), animFrame(0), animFrames(16), animX(0), animY(0), animStartY(0),
+                     width(0), height(0), hover(0), press(0), animX(0), animY(0), animStartY(0), animStartTick(0),
                      hName(NULL), hExe(NULL), hArgs(NULL), hDir(NULL), hGenre(NULL),
                      hDev(NULL), hNotes(NULL), coverCleared(false)
     {
@@ -4050,9 +4053,19 @@ static LRESULT CALLBACK EditDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_NCACTIVATE:
         return DefWindowProcW(h, msg, wp, -1);
     case WM_NCHITTEST:
-        // The Add/Edit dialog is intentionally fixed in place; it has no
-        // draggable caption area.
+        // Never expose a non-client caption or resize hit target.
         return HTCLIENT;
+    case WM_NCLBUTTONDOWN:
+    case WM_NCLBUTTONDBLCLK:
+    case WM_NCRBUTTONDOWN:
+        return 0;
+    case WM_SYSCOMMAND:
+        // Block system move/size commands even if Windows synthesizes one.
+        if ((wp & 0xFFF0) == SC_MOVE || (wp & 0xFFF0) == SC_SIZE) return 0;
+        break;
+    case WM_MOVING:
+    case WM_SIZING:
+        return TRUE;
     case WM_ERASEBKGND:
         return 1;
     case WM_PAINT:
@@ -4144,8 +4157,8 @@ static LRESULT CALLBACK EditDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_TIMER:
         if (st && wp == 2 && st->animating)
         {
-            ++st->animFrame;
-            float t = (float)st->animFrame / (float)st->animFrames;
+            // Use elapsed time because Windows can coalesce WM_TIMER messages.
+            float t = (float)(GetTickCount() - st->animStartTick) / 190.0f;
             if (t > 1.0f) t = 1.0f;
             float inv = 1.0f - t;
             float ease = 1.0f - inv * inv * inv;
@@ -4153,7 +4166,7 @@ static LRESULT CALLBACK EditDlgProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             SetLayeredWindowAttributes(h, 0, (BYTE)(255.0f * ease + 0.5f), LWA_ALPHA);
             SetWindowPos(h, NULL, st->animX, currentY, st->width, st->height,
                          SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
-            if (st->animFrame >= st->animFrames)
+            if (t >= 1.0f)
             {
                 KillTimer(h, 2);
                 st->animating = false;
@@ -4213,7 +4226,7 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
     st.compact = (work.bottom - work.top) < S(740) || (work.right - work.left) < S(880);
 
     DWORD style = WS_POPUP | WS_CLIPCHILDREN;
-    HWND dlg = CreateWindowExW(WS_EX_LAYERED | WS_EX_COMPOSITED, L"GameLauncherEditDlg", isNew ? L"Add a game" : L"Edit game",
+    HWND dlg = CreateWindowExW(WS_EX_LAYERED, L"GameLauncherEditDlg", isNew ? L"Add a game" : L"Edit game",
                                style, 0, 0, 100, 100, owner, NULL, g_hInst, &st);
     if (!dlg) return false;
     int w = st.width, h = st.height;
@@ -4224,11 +4237,10 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
     if (y < work.top) y = work.top;
     // Animate asynchronously so Windows can keep processing input and paint
     // messages throughout the fade instead of blocking the UI thread with Sleep.
-    st.animFrames = 16;
-    st.animFrame = 0;
     st.animX = x;
     st.animY = y;
     st.animStartY = y + S(8);
+    st.animStartTick = GetTickCount();
     st.animating = true;
     SetWindowPos(dlg, NULL, x, st.animStartY, w, h,
                  SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
@@ -4242,7 +4254,7 @@ static bool EditGameDialog(HWND owner, Game& game, bool isNew)
     ShowWindow(dlg, SW_SHOWNOACTIVATE);
     SetForegroundWindow(dlg);
     SetFocus(isNew && game.exe.empty() ? st.hExe : st.hName);
-    SetTimer(dlg, 2, 16, NULL);
+    SetTimer(dlg, 2, 10, NULL);
 
     MSG m;
     BOOL r = 1;
@@ -4521,7 +4533,8 @@ static void RemoveGame(unsigned uid)
         g_confirmUid = uid;
         g_overlay = OV_CONFIRM;
         g_overlayProgress = 0.0f;
-        SetTimer(g_hMain, TIMER_ANIM, 16, NULL);
+        g_overlayStartTick = GetTickCount();
+        SetTimer(g_hMain, TIMER_ANIM, 10, NULL);
         ShowWindow(g_hSearch, SW_HIDE);
         SetFocus(g_hMain);
         Repaint();
@@ -4605,7 +4618,8 @@ static void OpenSettings()
 {
     g_overlay = OV_SETTINGS;
     g_overlayProgress = 0.0f;
-    SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
+    g_overlayStartTick = GetTickCount();
+    SetTimer(g_hMain, TIMER_ANIM, 10, NULL);
     ShowWindow(g_hSearch, SW_HIDE);
     SetFocus(g_hMain);
     Repaint();
@@ -5282,8 +5296,10 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             } else g_buttonHoverProgress = hoverTarget;
             if (g_themeFade > 0) { g_themeFade = std::max(0, g_themeFade - 18); active = true; }
             if (g_overlay != OV_NONE && g_overlayProgress < 1.0f) {
-                // Keep the Settings entrance on a steady ~60 FPS cadence.
-                g_overlayProgress = std::min(1.0f, g_overlayProgress + (1.0f / 14.0f));
+                // Time-based easing stays smooth even when timer messages are delayed.
+                float t = (float)(GetTickCount() - g_overlayStartTick) / 190.0f;
+                if (t > 1.0f) t = 1.0f;
+                g_overlayProgress = t;
                 active = true;
             }
             for (int i = 0; i < 4; ++i) if (g_togglePosition[i] >= 0.0f) {
