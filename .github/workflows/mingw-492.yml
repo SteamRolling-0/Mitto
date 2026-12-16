@@ -22,42 +22,54 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Download pinned TDM-GCC 4.9.2
+      - name: Cache TDM-GCC 4.9.2
+        id: gcc-cache
+        uses: actions/cache@v4
+        with:
+          path: 'C:\\TDM-GCC'
+          key: tdm-gcc-4.9.2-windows-2022-v2
+
+      - name: Download and install pinned TDM-GCC 4.9.2
+        if: steps.gcc-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           $installer = Join-Path $env:RUNNER_TEMP 'tdm64-gcc-4.9.2.exe'
           $path = 'project/tdm-gcc/TDM-GCC%20Installer/Previous/1.1309.0/tdm64-gcc-4.9.2.exe'
           $mirrors = @(
-            "https://netix.dl.sourceforge.net/$path",
-            "https://master.dl.sourceforge.net/$path",
-            "https://downloads.sourceforge.net/$path"
+            "https://downloads.sourceforge.net/$path",
+            "https://sourceforge.net/projects/tdm-gcc/files/TDM-GCC%20Installer/Previous/1.1309.0/tdm64-gcc-4.9.2.exe/download",
+            "https://netix.dl.sourceforge.net/$path"
           )
           $downloaded = $false
           foreach ($url in $mirrors) {
             Write-Host "Trying compiler mirror: $url"
             Remove-Item $installer -Force -ErrorAction SilentlyContinue
-            curl.exe --fail --location --retry 1 --retry-all-errors --connect-timeout 15 --max-time 120 --progress-bar --output $installer $url
+            curl.exe --fail --location --retry 0 --connect-timeout 10 --max-time 45 --progress-bar --output $installer $url
             if ($LASTEXITCODE -eq 0 -and (Test-Path $installer) -and (Get-Item $installer).Length -gt 30000000) {
               $downloaded = $true
               break
             }
             Write-Warning "Mirror failed or returned an incomplete installer (curl exit $LASTEXITCODE)."
           }
-          if (-not $downloaded) { throw 'All SourceForge mirrors failed to provide the TDM-GCC 4.9.2 installer.' }
+          if (-not $downloaded) { throw 'All TDM-GCC download mirrors failed or timed out after 45 seconds each.' }
           $expected = '1726812a66c7198596be65c0c263f9e40cebd33635c98ba3e553f427bfb29bba'
           $actual = (Get-FileHash -Path $installer -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actual -ne $expected) {
-            throw "TDM-GCC installer checksum mismatch. Expected $expected, got $actual"
-          }
-          Start-Process -FilePath $installer -ArgumentList '/S /D=C:\TDM-GCC' -Wait -NoNewWindow
-          $compiler = Get-ChildItem 'C:\TDM-GCC' -Filter 'g++.exe' -Recurse -ErrorAction SilentlyContinue |
+          if ($actual -ne $expected) { throw "TDM-GCC checksum mismatch. Expected $expected, got $actual" }
+          Write-Host 'Installing verified TDM-GCC 4.9.2...'
+          $process = Start-Process -FilePath $installer -ArgumentList '/S /D=C:\\TDM-GCC' -Wait -PassThru -NoNewWindow
+          if ($process.ExitCode -ne 0) { throw "TDM-GCC installer exited with code $($process.ExitCode)." }
+          if (-not (Test-Path 'C:\\TDM-GCC')) { throw 'TDM-GCC installation directory was not created.' }
+
+      - name: Locate compiler
+        shell: pwsh
+        run: |
+          $compiler = Get-ChildItem 'C:\\TDM-GCC' -Filter 'g++.exe' -Recurse -ErrorAction SilentlyContinue |
             Select-Object -First 1 -ExpandProperty FullName
-          if (-not $compiler) {
-            throw 'TDM-GCC installer completed but g++.exe was not found under C:\TDM-GCC.'
-          }
+          if (-not $compiler) { throw 'TDM-GCC 4.9.2 g++.exe was not found under C:\\TDM-GCC.' }
           $compilerDir = Split-Path $compiler -Parent
           "TDM_GXX=$compiler" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "TDM_BIN=$compilerDir" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          Write-Host "Using compiler at $compiler"
 
       - name: Verify exact compiler version
         shell: pwsh
