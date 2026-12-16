@@ -3317,7 +3317,8 @@ static void PaintSettings(Canvas& cv)
     StrokeRoundRect(cv, g_accentSlider, Sf(6), 1.0f, T.line);
     COLORREF cc = FromDw((DWORD)g_set.customAccent);
     double hue = HueFromColor(cc);
-    int markerX = g_accentSlider.left + (int)((g_accentSlider.right - g_accentSlider.left - 1) * hue / 360.0 + 0.5);
+    int markerOffset = (int)((g_accentSlider.right - g_accentSlider.left) * hue / 360.0 + 0.5);
+    markerX = g_accentSlider.left + ClampI(markerOffset, 0, g_accentSlider.right - g_accentSlider.left - 1);
     float markerY = (g_accentSlider.top + g_accentSlider.bottom) * 0.5f;
     FillCircle(cv, (float)markerX, markerY, Sf(10), Mix(T.base, C_BLACK, 0.35));
     FillCircle(cv, (float)markerX, markerY, Sf(8), C_WHITE);
@@ -4437,7 +4438,7 @@ static void SetCustomHueAtX(int x)
     int width = g_accentSlider.right - g_accentSlider.left;
     if (width <= 1) return;
     int offset = ClampI(x - g_accentSlider.left, 0, width - 1);
-    double hue = 360.0 * (double)offset / (double)(width - 1);
+    double hue = 360.0 * (double)offset / (double)width;
     g_set.customAccent = (int)ToDw(HueColor(hue));
     g_set.accent = ACCENT_COUNT;
     PreviewCustomAccent();
