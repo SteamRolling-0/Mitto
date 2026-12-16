@@ -704,6 +704,35 @@ struct Canvas
     }
 };
 
+typedef BOOL (WINAPI *AlphaBlendProc)(HDC, int, int, int, int, HDC, int, int, int, int, BLENDFUNCTION);
+
+// Use the Windows GDI alpha compositor for panel fades instead of doing
+// hundreds of thousands of per-pixel channel operations on the UI thread.
+static bool BlendCanvases(Canvas& dst, int dx, int dy, int w, int h,
+                          Canvas& src, int sx, int sy, BYTE alpha)
+{
+    if (w <= 0 || h <= 0) return true;
+    if (alpha == 255)
+        return BitBlt(dst.dc, dx, dy, w, h, src.dc, sx, sy, SRCCOPY) != FALSE;
+    static AlphaBlendProc blend = NULL;
+    static bool looked = false;
+    if (!looked)
+    {
+        looked = true;
+        HMODULE module = LoadLibraryW(L"msimg32.dll");
+        if (module)
+            blend = reinterpret_cast<AlphaBlendProc>(
+                reinterpret_cast<void*>(GetProcAddress(module, "AlphaBlend")));
+    }
+    if (!blend) return false;
+    BLENDFUNCTION bf;
+    bf.BlendOp = AC_SRC_OVER;
+    bf.BlendFlags = 0;
+    bf.SourceConstantAlpha = alpha;
+    bf.AlphaFormat = 0;
+    return blend(dst.dc, dx, dy, w, h, src.dc, sx, sy, w, h, bf) != FALSE;
+}
+
 static COLORREF Mix(COLORREF a, COLORREF b, double t)   // t = 0 -> a, 1 -> b
 {
     return RGB((int)(GetRValue(a) + (GetRValue(b) - GetRValue(a)) * t + 0.5),
@@ -3602,17 +3631,22 @@ static void PaintScene(Canvas& cv)
                 std::min(paintRect.right, cv.ox + cv.w),
                 std::min(paintRect.bottom, cv.oy + cv.h)
             };
-            for (int y = blend.top; y < blend.bottom; ++y)
+            if (!BlendCanvases(cv, blend.left, blend.top,
+                               blend.right - blend.left, blend.bottom - blend.top,
+                               sheet, blend.left, blend.top, (BYTE)alpha))
             {
-                DWORD* dst = cv.px + (size_t)(y - cv.oy) * cv.w + (blend.left - cv.ox);
-                DWORD* src = sheet.px + (size_t)(y - sheet.oy) * sheet.w + (blend.left - sheet.ox);
-                for (int x = blend.left; x < blend.right; ++x, ++src, ++dst)
+                for (int y = blend.top; y < blend.bottom; ++y)
                 {
-                    unsigned rb = (((*src & 0x00FF00FFu) * (unsigned)alpha) +
-                                   ((*dst & 0x00FF00FFu) * invAlpha)) >> 8;
-                    unsigned g = (((*src & 0x0000FF00u) * (unsigned)alpha) +
-                                  ((*dst & 0x0000FF00u) * invAlpha)) >> 8;
-                    *dst = (rb & 0x00FF00FFu) | (g & 0x0000FF00u);
+                    DWORD* dst = cv.px + (size_t)(y - cv.oy) * cv.w + (blend.left - cv.ox);
+                    DWORD* src = sheet.px + (size_t)(y - sheet.oy) * sheet.w + (blend.left - sheet.ox);
+                    for (int x = blend.left; x < blend.right; ++x, ++src, ++dst)
+                    {
+                        unsigned rb = (((*src & 0x00FF00FFu) * (unsigned)alpha) +
+                                       ((*dst & 0x00FF00FFu) * invAlpha)) >> 8;
+                        unsigned g = (((*src & 0x0000FF00u) * (unsigned)alpha) +
+                                      ((*dst & 0x0000FF00u) * invAlpha)) >> 8;
+                        *dst = (rb & 0x00FF00FFu) | (g & 0x0000FF00u);
+                    }
                 }
             }
         }
@@ -4119,17 +4153,21 @@ static void PaintEditOverlay(Canvas& cv)
     float ease = 1.0f - inv * inv * inv;
     int alpha = (int)(255.0f * ease + 0.5f);
     unsigned invAlpha = 255u - (unsigned)alpha;
-    for (int y = dst.top; y < dst.bottom; ++y)
+    if (!BlendCanvases(cv, dst.left, dst.top, dst.right - dst.left, dst.bottom - dst.top,
+                       sheet, dst.left - st->x, dst.top - st->y, (BYTE)alpha))
     {
-        DWORD* src = sheet.px + (size_t)(y - sheetScreen.top) * sheet.w + (dst.left - sheetScreen.left);
-        DWORD* out = cv.px + (size_t)(y - cv.oy) * cv.w + (dst.left - cv.ox);
-        for (int x = dst.left; x < dst.right; ++x, ++src, ++out)
+        for (int y = dst.top; y < dst.bottom; ++y)
         {
-            unsigned rb = (((*src & 0x00FF00FFu) * (unsigned)alpha) +
-                           ((*out & 0x00FF00FFu) * invAlpha)) >> 8;
-            unsigned gg = (((*src & 0x0000FF00u) * (unsigned)alpha) +
-                           ((*out & 0x0000FF00u) * invAlpha)) >> 8;
-            *out = (rb & 0x00FF00FFu) | (gg & 0x0000FF00u);
+            DWORD* src = sheet.px + (size_t)(y - sheetScreen.top) * sheet.w + (dst.left - sheetScreen.left);
+            DWORD* out = cv.px + (size_t)(y - cv.oy) * cv.w + (dst.left - cv.ox);
+            for (int x = dst.left; x < dst.right; ++x, ++src, ++out)
+            {
+                unsigned rb = (((*src & 0x00FF00FFu) * (unsigned)alpha) +
+                               ((*out & 0x00FF00FFu) * invAlpha)) >> 8;
+                unsigned gg = (((*src & 0x0000FF00u) * (unsigned)alpha) +
+                               ((*out & 0x0000FF00u) * invAlpha)) >> 8;
+                *out = (rb & 0x00FF00FFu) | (gg & 0x0000FF00u);
+            }
         }
     }
 }
