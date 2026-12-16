@@ -2436,7 +2436,7 @@ static void Toggle(Canvas& cv, const RECT& r, bool on, bool hover, int animKey =
     if (on) AccentFill(cv, r, rad, hover, false);
     else FillRoundRect(cv, r, rad, hover ? Mix(T.raised, C_WHITE, 0.08) : T.raised);
     float d = (r.bottom - r.top) - Sf(6), t = on ? 1.0f : 0.0f;
-    if (animKey >= 0 && animKey < 5) {
+    if (animKey >= 0 && animKey < 4) {
         if (g_togglePosition[animKey] < 0.0f) g_togglePosition[animKey] = t;
         t = g_togglePosition[animKey];
     }
@@ -3430,7 +3430,7 @@ static void PaintSettings(Canvas& cv)
             Text(cv, descs[i], dr, g_fSmall, T.muted, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         }
         RECT tg = { x1 - S(44), y + (rowH - S(22)) / 2, x1, y + (rowH - S(22)) / 2 + S(22) };
-        Toggle(cv, tg, vals[i], h, i + 1);
+        Toggle(cv, tg, vals[i], h, i);
         AddHot(row, H_SET_TOGGLE, i);
         y += rowH + (c ? 0 : S(2));
     }
