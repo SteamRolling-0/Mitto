@@ -4117,6 +4117,7 @@ static void CloseEditOverlay(bool save)
 {
     if (!g_editDlg) return;
     EditDlgState* st = g_editDlg;
+    KillTimer(g_hMain, 5);
     if (save && st->ok)
     {
         if (st->isNew)
@@ -5380,7 +5381,11 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 if (target) SetCoverFromFile(target, files[i]);
                 else ShowToast(L"Drop an image onto a game to set it as the cover artwork.", true);
             }
-            else AddGame(files[i]);
+            else
+            {
+                AddGame(files[i]);
+                break; // the in-app editor is modeless; open one dropped game at a time
+            }
         }
         return 0;
     }
