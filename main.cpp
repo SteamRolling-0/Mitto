@@ -1312,88 +1312,84 @@ static void FillRoundTri(Canvas& cv, const float* v, float rad, COLORREF c, int 
     FillPolygon(cv, pts, n / 2, c, opacity);
 }
 
-// The app logo: a restrained beveled M on a charcoal tile.
+// The app logo: a forward-driving, faceted M on a charcoal tile.
 static void DrawLogo(Canvas& cv, int x, int y, int size)
 {
     const float s = (float)size;
     RECT tile = { x, y, x + size, y + size };
-    const float cx = x + s * 0.5f, cy = y + s * 0.5f;
 
-    // A deep, softly graduated surface: more like a crafted object than a flat tile.
+    // Dark glass tile with a restrained blue edge glow.
     FillRoundRect(cv, tile, s * 0.23f,
-                  RGB(0x22,0x2B,0x38), 255, RGB(0x12,0x19,0x25), 2);
-    FillCircle(cv, cx, cy - s*0.04f, s*0.40f, RGB(0x3D,0x79,0xB5), 13, &tile, s*0.23f);
-    FillCircle(cv, cx, cy - s*0.04f, s*0.29f, RGB(0x4D,0x8D,0xC8), 13, &tile, s*0.23f);
-    FillCircle(cv, cx, cy - s*0.04f, s*0.18f, RGB(0x6A,0xA0,0xD1), 10, &tile, s*0.23f);
+                  RGB(0x0B,0x12,0x20), 255, RGB(0x05,0x09,0x12), 2);
+    FillCircle(cv, x+s*0.56f, y+s*0.47f, s*0.39f, RGB(0x08,0x55,0xB5), 22, &tile, s*0.23f);
+    FillCircle(cv, x+s*0.56f, y+s*0.47f, s*0.27f, RGB(0x08,0x79,0xD8), 12, &tile, s*0.23f);
     StrokeRoundRect(cv, tile, s * 0.23f, std::max(1.0f, s * 0.012f),
-                    RGB(0x8D,0xA9,0xC7), 34);
+                    RGB(0x4D,0x91,0xD4), 48);
 
-    // The M keeps its original confident silhouette, with a little more taper
-    // and a deeper central fold to make it feel designed rather than generic.
-    const float p[24] = {
-        x+s*0.19f, y+s*0.77f,
-        x+s*0.19f, y+s*0.25f,
-        x+s*0.35f, y+s*0.25f,
-        x+s*0.50f, y+s*0.48f,
-        x+s*0.65f, y+s*0.25f,
-        x+s*0.81f, y+s*0.25f,
-        x+s*0.81f, y+s*0.77f,
-        x+s*0.65f, y+s*0.77f,
-        x+s*0.65f, y+s*0.51f,
-        x+s*0.50f, y+s*0.70f,
-        x+s*0.35f, y+s*0.51f,
-        x+s*0.35f, y+s*0.77f
+    // One continuous, rising ribbon: the open left sweep and high right
+    // shoulder give the M a sense of acceleration rather than a static typeface.
+    const float p[28] = {
+        x+s*0.13f, y+s*0.69f,
+        x+s*0.30f, y+s*0.25f,
+        x+s*0.38f, y+s*0.25f,
+        x+s*0.56f, y+s*0.49f,
+        x+s*0.78f, y+s*0.22f,
+        x+s*0.86f, y+s*0.22f,
+        x+s*0.86f, y+s*0.70f,
+        x+s*0.72f, y+s*0.81f,
+        x+s*0.72f, y+s*0.51f,
+        x+s*0.55f, y+s*0.72f,
+        x+s*0.37f, y+s*0.51f,
+        x+s*0.24f, y+s*0.78f,
+        x+s*0.13f, y+s*0.69f
     };
-    float shadow[24];
-    for (int i = 0; i < 24; i += 2)
+    float shadow[28];
+    for (int i = 0; i < 28; i += 2)
     {
-        shadow[i] = p[i];
+        shadow[i] = p[i] + s*0.006f;
         shadow[i+1] = p[i+1] + s*0.055f;
     }
-    FillPolygon(cv, shadow, 12, RGB(0x05,0x0B,0x14), 115);
+    FillPolygon(cv, shadow, 13, RGB(0x02,0x07,0x12), 150);
     for (int layer = 4; layer >= 1; --layer)
     {
-        float side[24];
-        for (int i = 0; i < 24; i += 2)
+        float side[28];
+        for (int i = 0; i < 28; i += 2)
         {
             side[i] = p[i] + s*0.002f*layer;
             side[i+1] = p[i+1] + s*0.010f*layer;
         }
-        FillPolygon(cv, side, 12, RGB(0x1B,0x3A,0x5D), 220);
+        FillPolygon(cv, side, 13, RGB(0x05,0x35,0x78), 225);
     }
 
-    // Cool steel-blue face with restrained facets, not a hard plastic shine.
-    FillPolygon(cv, p, 12, RGB(0x4A,0x7D,0xAE));
-    const float leftPlane[8] = {
-        x+s*0.205f, y+s*0.265f,
-        x+s*0.345f, y+s*0.265f,
-        x+s*0.495f, y+s*0.485f,
-        x+s*0.405f, y+s*0.555f
+    // Blue-to-cyan face and two restrained light-catching facets.
+    FillPolygon(cv, p, 13, RGB(0x0875,0xD7,0xF4));
+    const float leftFacet[8] = {
+        x+s*0.30f, y+s*0.265f,
+        x+s*0.38f, y+s*0.265f,
+        x+s*0.55f, y+s*0.495f,
+        x+s*0.46f, y+s*0.57f
     };
-    FillPolygon(cv, leftPlane, 4, RGB(0xA0,0xBE,0xDA), 72);
-    const float rightPlane[8] = {
-        x+s*0.505f, y+s*0.485f,
-        x+s*0.655f, y+s*0.265f,
-        x+s*0.795f, y+s*0.265f,
-        x+s*0.595f, y+s*0.555f
+    FillPolygon(cv, leftFacet, 4, RGB(0xB5,0xE8,0xFF), 85);
+    const float rightFacet[8] = {
+        x+s*0.565f, y+s*0.49f,
+        x+s*0.78f, y+s*0.235f,
+        x+s*0.85f, y+s*0.235f,
+        x+s*0.65f, y+s*0.59f
     };
-    FillPolygon(cv, rightPlane, 4, RGB(0x8E,0xB0,0xD1), 42);
-    const float centreFold[6] = {
-        x+s*0.405f, y+s*0.555f,
-        x+s*0.50f, y+s*0.70f,
-        x+s*0.595f, y+s*0.555f
+    FillPolygon(cv, rightFacet, 4, RGB(0x9B,0xE5,0xFF), 100);
+    const float fold[6] = {
+        x+s*0.46f, y+s*0.57f,
+        x+s*0.55f, y+s*0.72f,
+        x+s*0.65f, y+s*0.59f
     };
-    FillPolygon(cv, centreFold, 3, RGB(0x1E,0x47,0x70), 72);
+    FillPolygon(cv, fold, 3, RGB(0x04,0x43,0x9A), 105);
 
-    // Hairline edge catches: enough to suggest machined edges, never chrome.
-    Line(cv, x+s*0.205f, y+s*0.27f, x+s*0.205f, y+s*0.73f,
-         std::max(0.7f,s*0.012f), RGB(0xB1,0xC9,0xDE), 145);
-    Line(cv, x+s*0.205f, y+s*0.27f, x+s*0.345f, y+s*0.27f,
-         std::max(0.7f,s*0.013f), RGB(0xD0,0xDF,0xEC), 175);
-    Line(cv, x+s*0.35f, y+s*0.28f, x+s*0.50f, y+s*0.50f,
-         std::max(0.7f,s*0.010f), RGB(0xC0,0xD4,0xE5), 118);
-    Line(cv, x+s*0.50f, y+s*0.50f, x+s*0.65f, y+s*0.28f,
-         std::max(0.7f,s*0.010f), RGB(0xB3,0xCB,0xE0), 100);
+    Line(cv, x+s*0.30f, y+s*0.27f, x+s*0.38f, y+s*0.27f,
+         std::max(0.7f,s*0.013f), RGB(0xD8,0xF4,0xFF), 190);
+    Line(cv, x+s*0.78f, y+s*0.24f, x+s*0.85f, y+s*0.24f,
+         std::max(0.7f,s*0.013f), RGB(0xE0,0xF8,0xFF), 200);
+    Line(cv, x+s*0.85f, y+s*0.25f, x+s*0.85f, y+s*0.68f,
+         std::max(0.7f,s*0.010f), RGB(0x7B,0xC9,0xFF), 135);
 }
 
 // ===========================================================================
