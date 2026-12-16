@@ -578,7 +578,7 @@ static void IniPut(const wchar_t* key, int v)
 static void DefaultSettings(Settings& s)
 {
     s.accent = 0; s.customAccent = (int)0x585BD8; s.theme = 0; s.coverSize = 1; s.sortMode = SORT_NAME; s.filter = F_ALL;
-    s.acrylic = true; s.glassOpacity = 22;
+    s.acrylic = false; s.glassOpacity = 0;
     s.panelMode = PANEL_SELECTED; s.panelPrev = PANEL_SELECTED;
     s.showTitles = true; s.minimizeOnPlay = false; s.confirmRemove = true; s.showSearch = true;
     s.winX = s.winY = s.winW = s.winH = 0; s.winMax = false;
@@ -592,8 +592,8 @@ static void LoadSettings()
     g_set.accent         = ClampI(IniInt(L"Accent", g_set.accent), 0, ACCENT_COUNT);
     g_set.customAccent   = ClampI(IniInt(L"CustomAccent", g_set.customAccent), 0, 0xFFFFFF);
     g_set.theme          = ClampI(IniInt(L"AppearanceMode", 0), 0, 1);
-    g_set.acrylic        = IniInt(L"MainGlass", 1) != 0;
-    g_set.glassOpacity   = ClampI(IniInt(L"GlassOpacity", g_set.glassOpacity), 0, 100);
+    g_set.acrylic        = false;
+    g_set.glassOpacity   = 0;
     g_set.coverSize      = ClampI(IniInt(L"CoverSize", g_set.coverSize), 0, 2);
     g_set.sortMode       = ClampI(IniInt(L"Sort", g_set.sortMode), 0, SORT_COUNT - 1);
     g_set.filter         = ClampI(IniInt(L"Filter", g_set.filter), 0, F_COUNT - 1);
@@ -615,8 +615,8 @@ static void SaveSettings()
     IniPut(L"Accent", g_set.accent);
     IniPut(L"CustomAccent", g_set.customAccent);
     IniPut(L"AppearanceMode", g_set.theme);
-    IniPut(L"MainGlass", g_set.acrylic ? 1 : 0);
-    IniPut(L"GlassOpacity", g_set.glassOpacity);
+    IniPut(L"MainGlass", 0);
+    IniPut(L"GlassOpacity", 0);
     IniPut(L"CoverSize", g_set.coverSize);
     IniPut(L"Sort", g_set.sortMode);
     IniPut(L"Filter", g_set.filter);
@@ -941,34 +941,6 @@ static void StrokeRoundRect(Canvas& cv, const RECT& r, float rad, float width, C
 }
 
 
-static void GlassSurface(Canvas& cv, const RECT& r, float radius,
-                         COLORREF top, COLORREF bottom)
-{
-    // The surface stays legible and substantial; the glass character comes
-    // from layered light, a restrained tint gradient and fine edge reflections.
-    FillRoundRect(cv, r, radius, top, 255, bottom, 2);
-    FadeRoundRect(cv, r, radius, C_WHITE, 22, 0);
-
-    RECT inner = r;
-    InflateRect(&inner, -1, -1);
-    if (inner.right > inner.left && inner.bottom > inner.top)
-        StrokeRoundRect(cv, inner, std::max(0.0f, radius - 1.0f), 1.0f,
-                        C_WHITE, 34);
-
-    int inset = (int)std::ceil(radius * 0.8f);
-    if (r.right - r.left > inset * 2 + 2) {
-        HLine(cv, r.left + inset, r.right - inset, r.top + 1,
-              Mix(top, C_WHITE, 0.34));
-        HLine(cv, r.left + inset, r.right - inset, r.bottom - 2,
-              Mix(bottom, C_BLACK, 0.22));
-    }
-
-    RECT glint = r;
-    InflateRect(&glint, -2, -2);
-    if (glint.right > glint.left && glint.bottom > glint.top)
-        StrokeRoundRect(cv, glint, std::max(0.0f, radius - 2.0f), 1.0f,
-                        A, 9);
-}
 
 static void DropShadow(Canvas& cv, const RECT& r, float rad, float blur, int offsetY, int opacity)
 {
@@ -2222,26 +2194,14 @@ static void ApplyTheme()
 static void ApplyMainWindowGlass()
 {
     if (!g_hMain) return;
-
-    // Do not use WS_EX_LAYERED / SetLayeredWindowAttributes here: that applies
-    // alpha to every pixel in the HWND, including the opaque Settings sheet.
-    // Windows' acrylic backdrop is attached to the launcher HWND only; the
-    // Settings sheet is painted afterward as a fully opaque surface.
+    // Clear any acrylic backdrop left by an older launcher version.
     typedef BOOL (WINAPI *SetCompositionAttributeFn)(HWND, void*);
     struct AccentPolicy { int state, flags; DWORD gradient; int animation; };
     struct CompositionData { int attribute; void* data; SIZE_T size; };
     HMODULE user = GetModuleHandleW(L"user32.dll");
     SetCompositionAttributeFn fn = user ? (SetCompositionAttributeFn)GetProcAddress(user, "SetWindowCompositionAttribute") : NULL;
     if (fn) {
-        COLORREF tint = g_set.theme == 0 ? RGB(0x10,0x12,0x18) : RGB(0xF4,0xF5,0xF8);
-        // Keep the tint fairly dense to avoid the washed-out / overexposed look.
-        // The slider now adjusts backdrop translucency, not the whole window.
-        BYTE alpha = (BYTE)ClampI(246 - (g_set.glassOpacity * 38 / 100), 208, 246);
-        DWORD gradient = ((DWORD)alpha << 24) |
-                         ((DWORD)GetRValue(tint) << 16) |
-                         ((DWORD)GetGValue(tint) << 8) |
-                         (DWORD)GetBValue(tint);
-        AccentPolicy policy = { g_set.acrylic ? 4 : 0, 2, gradient, 0 };
+        AccentPolicy policy = { 0, 0, 0, 0 };
         CompositionData data = { 19, &policy, sizeof(policy) };
         fn(g_hMain, &data);
     }
@@ -2729,9 +2689,7 @@ static void PaintTip(Canvas& cv)
 static void PaintSidebar(Canvas& cv)
 {
     if (g_rail) { PaintRail(cv); return; }
-    GlassSurface(cv, g_rcSide, 0.0f,
-                 Mix(T.side, C_WHITE, g_set.theme == 0 ? 0.055 : 0.025),
-                 Mix(T.side, C_BLACK, g_set.theme == 0 ? 0.025 : 0.008));
+    FillSolid(cv, g_rcSide, T.side);
     int x0 = g_rcSide.left + S(14), x1 = g_rcSide.right - S(14);
     int y = g_rcSide.top + S(10);
 
@@ -2892,9 +2850,7 @@ static void PaintCard(Canvas& cv, const GridGeom& G, const RECT& cover, const Ga
 
 static void PaintGrid(Canvas& cv)
 {
-    GlassSurface(cv, g_rcGrid, 0.0f,
-                 Mix(T.base, C_WHITE, g_set.theme == 0 ? 0.045 : 0.025),
-                 Mix(T.base, C_BLACK, g_set.theme == 0 ? 0.035 : 0.012));
+    FillRoundRect(cv, g_rcGrid, 0.0f, T.base);
     GridGeom G = ComputeGrid();
     g_gridCols = G.cols;
 
@@ -3266,11 +3222,8 @@ static int PaintOverviewPanel(Canvas& cv, int top, const RECT& clip)
 static void PaintPanel(Canvas& cv)
 {
     if (g_rcPanel.right <= g_rcPanel.left) { g_panelScroll.content = g_panelScroll.view = 0; return; }
-    GlassSurface(cv, g_rcPanel, 0.0f,
-                 Mix(T.side, C_WHITE, g_set.theme == 0 ? 0.045 : 0.02),
-                 Mix(T.side, C_BLACK, g_set.theme == 0 ? 0.03 : 0.01));
-    VLine(cv, g_rcPanel.left, g_rcPanel.top, g_rcPanel.bottom,
-          Mix(T.line, T.side, 0.28));
+    FillSolid(cv, g_rcPanel, T.side);
+    VLine(cv, g_rcPanel.left, g_rcPanel.top, g_rcPanel.bottom, Mix(T.line, T.side, 0.4));
     RECT clip = { g_rcPanel.left + 1, g_rcPanel.top, g_rcPanel.right, g_rcPanel.bottom };
     cv.PushClip(clip);
     int top = g_rcPanel.top + S(24) - (int)g_panelScroll.pos;
@@ -3444,42 +3397,9 @@ static void PaintSettings(Canvas& cv)
     }
     y += S(42) + sectionGap;
 
-    // Main-window glass
-    SectionLabel(cv, x0, y, x1, L"MAIN WINDOW GLASS");
-    y += labelGap;
-    {
-        RECT row = { x0, y, x1, y + S(34) };
-        Text(cv, L"Enable glass effect on main window", row, g_fBodySemi, T.text,
-             DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-        RECT tg = { x1 - S(44), y + S(6), x1, y + S(28) };
-        Toggle(cv, tg, g_set.acrylic, Hovered(H_SET_GLASS, 0), 0);
-        AddHot(row, H_SET_GLASS, 0);
-        y += c ? S(28) : S(34);
-        RECT label = { x0, y, x1, y + S(20) };
-        Text(cv, L"Transparency", label, g_fSmallSemi, g_set.acrylic ? T.text : T.faint,
-             DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-        wchar_t pct[16]; wsprintfW(pct, L"%d%%", g_set.glassOpacity);
-        RECT value = { x1 - S(52), y, x1, y + S(20) };
-        Text(cv, pct, value, g_fSmallSemi, g_set.acrylic ? A : T.muted,
-             DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
-        y += c ? S(18) : S(22);
-        g_glassOpacitySlider = { x0, y, x1, y + S(12) };
-        FillRoundRect(cv, g_glassOpacitySlider, Sf(6), T.raised);
-        int fillW = (x1 - x0) * g_set.glassOpacity / 100;
-        if (fillW > 0) {
-            RECT fill = { x0, y, x0 + fillW, y + S(12) };
-            FillRoundRect(cv, fill, Sf(6), g_set.acrylic ? A : T.muted);
-        }
-        int knobX = x0 + (x1 - x0) * g_set.glassOpacity / 100;
-        FillCircle(cv, (float)knobX, y + S(6), Sf(8), C_WHITE);
-        FillCircle(cv, (float)knobX, y + S(6), Sf(4), g_set.acrylic ? A : T.muted);
-        AddHot(g_glassOpacitySlider, H_SET_GLASS_OPACITY);
-        if (!g_set.acrylic) {
-            RECT disabled = g_glassOpacitySlider;
-            FillRoundRect(cv, disabled, Sf(6), T.base, 90);
-        }
-        y += (c ? S(16) : S(22)) + sectionGap;
-    }
+    // Acrylic/glass controls removed; the launcher uses an opaque surface.
+    g_glassOpacitySlider = RECT();
+    y += sectionGap;
 
     // cover size  |  details panel  (side by side)
     int halfW = ((x1 - x0) - S(16)) / 2;
