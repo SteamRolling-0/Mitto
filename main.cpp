@@ -4118,10 +4118,10 @@ static void PositionEditOverlay()
         int editW = (f.box.right - f.box.left) - S(24);
         int editH = f.edit == st->hNotes ? (f.box.bottom - f.box.top) - S(20)
                                          : (f.box.bottom - f.box.top) - S(10);
-        // These controls are moved without repainting during the overlay animation.
-        // Force each native EDIT to repaint at its new location; otherwise its
-        // initial background can remain stale until the user focuses or types.
-        MoveWindow(f.edit, editX, editY, editW, editH, FALSE);
+        // Repaint the native EDIT immediately whenever its animated position
+        // changes. Moving it with repaint disabled leaves stale pixels from its
+        // previous location until focus or typing causes another paint.
+        MoveWindow(f.edit, editX, editY, editW, editH, TRUE);
     }
 }
 
