@@ -137,8 +137,8 @@ struct Palette
 };
 
 static const Palette kThemes[] = {
-    { L"Graphite", RGB(0x0F,0x10,0x14), RGB(0x15,0x17,0x1C), RGB(0x1D,0x20,0x27), RGB(0x27,0x2B,0x34),
-                   RGB(0x2C,0x30,0x3A), RGB(0xEC,0xEE,0xF2), RGB(0x9A,0xA1,0xAD), RGB(0x6B,0x72,0x80) },
+    { L"Graphite", RGB(0x11,0x14,0x1A), RGB(0x17,0x1A,0x21), RGB(0x1E,0x23,0x2C), RGB(0x28,0x2E,0x39),
+                   RGB(0x32,0x39,0x46), RGB(0xF0,0xF2,0xF5), RGB(0xA2,0xAAB7), RGB(0x70,0x79,0x89) },
     { L"Midnight", RGB(0x00,0x00,0x00), RGB(0x07,0x08,0x0A), RGB(0x12,0x13,0x17), RGB(0x1C,0x1E,0x23),
                    RGB(0x22,0x24,0x2A), RGB(0xEE,0xEF,0xF2), RGB(0x98,0x9D,0xA8), RGB(0x66,0x6B,0x75) },
     { L"Ocean",    RGB(0x09,0x10,0x1A), RGB(0x0E,0x17,0x24), RGB(0x15,0x21,0x32), RGB(0x1E,0x2D,0x43),
@@ -177,11 +177,11 @@ static const COLORREF kTilePalette[] = {
 };
 
 // Layout constants, in 96-DPI pixels (scaled with S()).
-static const int TITLE_H   = 48;
-static const int SIDEBAR_W = 232;    // full sidebar
+static const int TITLE_H   = 52;
+static const int SIDEBAR_W = 240;    // full sidebar
 static const int RAIL_W    = 68;     // icon-only sidebar on small windows
-static const int PANEL_W   = 360;    // details panel
-static const int PANEL_W_S = 292;    // details panel on small windows
+static const int PANEL_W   = 376;    // details panel
+static const int PANEL_W_S = 304;    // details panel on small windows
 static const int WIDE_W    = 1100;   // below this width the layout goes compact
 static const int TALL_H    = 700;    // below this height, sheets get compact
 
@@ -2215,15 +2215,15 @@ struct GridGeom { RECT view; int cw, ch, titleH, gapX, gapY, cols, cellW, cellH,
 static GridGeom ComputeGrid()
 {
     GridGeom G;
-    int side = g_rail ? S(20) : S(28);
-    SetRect(&G.view, g_rcGrid.left + side, g_rcGrid.top + (g_shortH ? S(68) : S(80)), g_rcGrid.right - S(18), g_rcGrid.bottom);
+    int side = g_rail ? S(22) : S(32);
+    SetRect(&G.view, g_rcGrid.left + side, g_rcGrid.top + (g_shortH ? S(70) : S(86)), g_rcGrid.right - S(22), g_rcGrid.bottom);
     G.cw = S(kCoverSizes[g_set.coverSize][0]);
     G.ch = S(kCoverSizes[g_set.coverSize][1]);
     G.titleH = g_set.showTitles ? S(48) : 0;
-    int minGap = S(20), vw = G.view.right - G.view.left;
+    int minGap = S(24), vw = G.view.right - G.view.left;
     G.cols = std::max(1, (vw + minGap) / (G.cw + minGap));
-    G.gapX = G.cols > 1 ? std::min(S(44), (vw - G.cols * G.cw) / (G.cols - 1)) : 0;
-    G.gapY = S(20);
+    G.gapX = G.cols > 1 ? std::min(S(48), (vw - G.cols * G.cw) / (G.cols - 1)) : 0;
+    G.gapY = S(26);
     G.cellW = G.cw + G.gapX;
     G.cellH = G.ch + G.titleH + G.gapY;
     int n = (int)g_view.size(), rows = (n + G.cols - 1) / G.cols;
@@ -2683,16 +2683,16 @@ static void PaintCard(Canvas& cv, const GridGeom& G, const RECT& cover, const Ga
     bool hov = g_hoverData == uid && (g_hoverId == H_CARD || g_hoverId == H_CARD_PLAY || g_hoverId == H_CARD_FAV);
     bool ok = CanLaunch(g);
     bool running = IsRunning(g.uid);
-    float rad = Sf(10);
+    float rad = Sf(12);
 
     RECT c = cover;
     if (hov) OffsetRect(&c, 0, -S(3));
-    DropShadow(cv, c, rad, Sf(hov ? 18 : 12), S(hov ? 10 : 6), hov ? 150 : 90);
+    DropShadow(cv, c, rad, Sf(hov ? 16 : 10), S(hov ? 9 : 5), hov ? 132 : 76);
     if (sel)
     {
         RECT ring = c;
         InflateRect(&ring, S(4), S(4));
-        StrokeRoundRect(cv, ring, rad + S(4), Sf(2.2f), A);
+        StrokeRoundRect(cv, ring, rad + S(4), Sf(1.7f), A);
     }
     const CoverEntry& ce = GetCover(g, G.cw, G.ch);
     DrawBitmap(cv, ce.img, c.left, c.top, rad, ok ? 0 : 70, ok ? 0.0f : 0.85f);
