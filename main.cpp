@@ -4413,6 +4413,14 @@ static void SettingsChanged(bool coversToo)
     Repaint();
 }
 
+static void PreviewCustomAccent()
+{
+    ApplyTheme();
+    UpdateWindowIcon();
+    if (g_hSearch) InvalidateRect(g_hSearch, NULL, TRUE);
+    Repaint();
+}
+
 static void ToggleFullscreen()
 {
     DWORD style = GetWindowLongW(g_hMain, GWL_STYLE);
@@ -4524,7 +4532,7 @@ static void OnClick(int id, int data, POINT pt)
             double hue = 360.0 * (double)ClampI(pt.x - g_accentSlider.left, 0, width) / width;
             g_set.customAccent = (int)ToDw(HueColor(hue));
             g_set.accent = ACCENT_COUNT;
-            SettingsChanged(true);
+            PreviewCustomAccent();
         }
         break;
     }
@@ -4894,7 +4902,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_LBUTTONUP:
     {
         POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
-        if (g_accentDrag) { g_accentDrag = false; ReleaseCapture(); Repaint(); return 0; }
+        if (g_accentDrag) { g_accentDrag = false; ReleaseCapture(); g_covers.clear(); SaveSettings(); Repaint(); return 0; }
         if (g_drag) { g_drag = 0; ReleaseCapture(); Repaint(); return 0; }
         int id = g_pressId, data = g_pressData;
         g_pressId = H_NONE;
