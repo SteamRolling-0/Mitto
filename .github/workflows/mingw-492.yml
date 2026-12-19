@@ -130,18 +130,32 @@ jobs:
           }
           Get-Item 'Mitto.exe' | Select-Object Name, Length
 
-      - name: Publish Mitto 1.0.0 release
+      - name: Publish Mitto 1.1.0 release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: Mitto 1.0.0
+          tag_name: v1.1.0
+          name: Mitto 1.1.0
           target_commitish: ${{ github.sha }}
           generate_release_notes: false
           body: |
             Mitto is a lightweight Windows game launcher that brings games from different sources into one customizable library. Organize your collection, add custom artwork, track play time, and launch games from a clean desktop interface.
 
-            Mitto 1.0.0 is the first stable release. Download `Mitto.exe` below to get started.
+            Mitto 1.1.0 focuses on smoother drawing and better performance.
+
+            **Performance**
+            - Hovering and animating controls repaints only the area that changed instead of the whole window.
+            - Library cards outside the area being redrawn are skipped.
+            - The cover cache now evicts least recently used covers instead of discarding everything, so large libraries no longer re-decode every cover at once.
+            - Faster shadows, icons, fills and panel backdrops.
+
+            **Fixes**
+            - Fixed missing pixels on thin outlines with small corner radii.
+            - Stacked translucent layers no longer drift darker.
+            - Fixed a graphics handle leak when editing games and removing them from the library.
+            - The "Missing files" state refreshes when you return to the window.
+
+            Download `Mitto.exe` below to get started.
           draft: false
           prerelease: false
           files: Mitto.exe

@@ -42,7 +42,7 @@ Mitto stores its library data, settings, and cover images alongside the executab
 
 ## Release
 
-The current release is **Mitto 1.0.0**, the first stable release of the launcher.
+The current release is **Mitto 1.1.0**, which improves drawing smoothness and performance. Mitto 1.0.0 was the first stable release of the launcher.
 
 [View releases and download Mitto](https://github.com/SteamRolling-0/Mitto/releases).
 
