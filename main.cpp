@@ -95,7 +95,14 @@ struct Game
     bool         favorite;
     unsigned     uid;        // runtime-only id (stable while the launcher runs)
 
-    Game() : playCount(0), lastPlayed(0), playSeconds(0), added(0), favorite(false), uid(0) {}
+    // Cached "does the executable exist?" answer. Painting asks this for every
+    // visible card (and for the whole library to count missing games), so it must
+    // not hit the file system on each repaint. See CanLaunch().
+    mutable DWORD       launchTick;
+    mutable signed char launchState;   // -1 unknown, 0 missing, 1 present
+
+    Game() : playCount(0), lastPlayed(0), playSeconds(0), added(0), favorite(false), uid(0),
+             launchTick(0), launchState(-1) {}
 };
 
 enum Filter { F_ALL, F_FAV, F_RECENT, F_UNPLAYED, F_MISSING, F_COUNT };
@@ -254,11 +261,17 @@ static std::wstring NormalizeNewlines(const std::wstring& s, bool crlf)
     return o;
 }
 
+// Called many times per paint (counts, durations), so avoid a wostringstream here.
 static std::wstring ToWStr(long long v)
 {
-    std::wostringstream o;
-    o << v;
-    return o.str();
+    wchar_t buf[24];
+    wchar_t* p = buf + 23;
+    *p = L'\0';
+    bool neg = v < 0;
+    unsigned long long u = neg ? 0ULL - (unsigned long long)v : (unsigned long long)v;
+    do { *--p = (wchar_t)(L'0' + (int)(u % 10ULL)); u /= 10ULL; } while (u);
+    if (neg) *--p = L'-';
+    return std::wstring(p);
 }
 
 static long long ParseLL(const std::string& s)
@@ -375,7 +388,24 @@ static std::wstring ResolveAppPath(const std::wstring& p)
     return g_appDir + L"\\" + p;
 }
 
-static bool CanLaunch(const Game& g) { return IsUri(g.exe) || FileExists(g.exe); }
+// The existence check is cached for a couple of seconds: this is called for every
+// visible card and for the whole library (the "Missing files" count) on every
+// repaint, and a GetFileAttributesW per game per frame stalls on slow or network
+// drives. InvalidateLaunchCache() forces a fresh look (window activated, path edited).
+static bool CanLaunch(const Game& g)
+{
+    if (IsUri(g.exe)) return true;
+    DWORD now = GetTickCount();
+    if (g.launchState >= 0 && (DWORD)(now - g.launchTick) < 2500) return g.launchState != 0;
+    g.launchState = FileExists(g.exe) ? 1 : 0;
+    g.launchTick = now;
+    return g.launchState != 0;
+}
+
+static void InvalidateLaunchCache(std::vector<Game>& games)
+{
+    for (size_t i = 0; i < games.size(); ++i) games[i].launchState = -1;
+}
 
 static std::wstring GetText(HWND h)
 {
@@ -778,17 +808,18 @@ static double HueFromColor(COLORREF color)
 }
 static inline float Clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 
+// Blend colour c over *p with strength a (0..256). Red+blue and green are blended
+// as two packed lanes (each channel * 256 fits its 16-bit lane), with rounding so
+// that repeated translucent layers don't drift darker (the old arithmetic shift
+// always rounded towards -infinity).
 static inline void BlendDw(DWORD* p, DWORD c, int a)   // a: 0..256
 {
     if (a >= 256) { *p = c; return; }
     if (a <= 0) return;
-    DWORD d = *p;
-    int dr = (d >> 16) & 255, dg = (d >> 8) & 255, db = d & 255;
-    int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
-    dr += ((r - dr) * a) >> 8;
-    dg += ((g - dg) * a) >> 8;
-    db += ((b - db) * a) >> 8;
-    *p = (DWORD)((dr << 16) | (dg << 8) | db);
+    DWORD d = *p, ia = 256u - (DWORD)a, ua = (DWORD)a;
+    DWORD rb = ((d & 0x00FF00FFu) * ia + (c & 0x00FF00FFu) * ua + 0x00800080u) >> 8;
+    DWORD g  = ((d & 0x0000FF00u) * ia + (c & 0x0000FF00u) * ua + 0x00008000u) >> 8;
+    *p = (rb & 0x00FF00FFu) | (g & 0x0000FF00u);
 }
 
 static inline int Strength(float coverage, int opacity)
@@ -851,10 +882,31 @@ static void Shade(Canvas& cv, const RECT& r, COLORREF c, int opacity)
     GdiFlush();
     DWORD dc = ToDw(c);
     int a = Strength(1.0f, opacity);
+    if (a <= 0) return;
+    if (a >= 256)
+    {
+        for (int y = y0; y < y1; ++y)
+        {
+            DWORD* p = PixelAt(cv, x0, y);
+            std::fill(p, p + (x1 - x0), dc);
+        }
+        return;
+    }
+    // Constant colour and strength: hoist everything out of the pixel loop. This runs
+    // over the whole window while a sheet is open, so it is worth keeping tight.
+    const DWORD ia = 256u - (DWORD)a, ua = (DWORD)a;
+    const DWORD crb = (dc & 0x00FF00FFu) * ua + 0x00800080u;
+    const DWORD cg  = (dc & 0x0000FF00u) * ua + 0x00008000u;
     for (int y = y0; y < y1; ++y)
     {
         DWORD* p = PixelAt(cv, x0, y);
-        for (int x = x0; x < x1; ++x, ++p) BlendDw(p, dc, a);
+        for (int x = x0; x < x1; ++x, ++p)
+        {
+            DWORD d = *p;
+            DWORD rb = ((d & 0x00FF00FFu) * ia + crb) >> 8;
+            DWORD g  = ((d & 0x0000FF00u) * ia + cg) >> 8;
+            *p = (rb & 0x00FF00FFu) | (g & 0x0000FF00u);
+        }
     }
 }
 
@@ -881,6 +933,12 @@ static void FillRoundRect(Canvas& cv, const RECT& r, float rad, COLORREF c1, int
         float py = y + 0.5f;
         bool mid = py >= r.top + rad && py <= r.bottom - rad;
         DWORD* row = PixelAt(cv, x0, y);
+        if (mid && full >= 256 && gradient != 1)
+        {
+            // Rows between the rounded corners are a plain opaque span.
+            std::fill(row, row + (x1 - x0), rowColor);
+            continue;
+        }
         for (int x = x0; x < x1; ++x, ++row)
         {
             DWORD c = gradient == 1 ? cols[x - x0] : rowColor;
@@ -944,9 +1002,14 @@ static void StrokeRoundRect(Canvas& cv, const RECT& r, float rad, float width, C
     {
         float py = y + 0.5f;
         bool mid = py >= r.top + rad && py <= r.bottom - rad;
+        // Only rows at least a full stroke width away from the top/bottom edge can
+        // skip their interior. (Using `mid` alone dropped part of the horizontal
+        // edges whenever the corner radius was smaller than the stroke width.)
+        // (The anti-aliased inner edge reaches width + 0.5 px in, so keep a 1px margin.)
+        bool deep = py >= r.top + rad + width + 1.0f && py <= r.bottom - rad - width - 1.0f;
         for (int x = x0; x < x1; ++x)
         {
-            if (mid && x >= r.left + band && x < r.right - band) { x = r.right - band - 1; continue; }
+            if (deep && x >= r.left + band && x < r.right - band) { x = r.right - band - 1; continue; }
             float px = x + 0.5f;
             if (dash > 0)
             {
@@ -964,25 +1027,102 @@ static void StrokeRoundRect(Canvas& cv, const RECT& r, float rad, float width, C
 
 
 
+// A shadow costs a signed-distance evaluation (with a sqrt) for every pixel of its
+// blurred footprint. Every card in the grid casts the same shape, so the falloff is
+// computed once per (size, radius, blur, offset) and kept as an 8-bit mask; drawing a
+// shadow is then a table-driven blend of just its visible ring. The pixels hidden
+// under the casting shape are stored as a per-row hole and never touched.
+struct ShadowKey
+{
+    int w, h, rad, blur, off;   // rad and blur in 1/16 px
+    bool operator<(const ShadowKey& o) const
+    {
+        if (w != o.w) return w < o.w;
+        if (h != o.h) return h < o.h;
+        if (rad != o.rad) return rad < o.rad;
+        if (blur != o.blur) return blur < o.blur;
+        return off < o.off;
+    }
+};
+
+struct ShadowMask
+{
+    int w, h, b;                        // mask size and blur margin, in pixels
+    std::vector<unsigned char> a;       // falloff (squared) 0..255
+    std::vector<int> hole0, hole1;      // per row: [hole0, hole1) is hidden by the shape
+};
+
+static std::map<ShadowKey, ShadowMask> g_shadowMasks;
+
+static const ShadowMask& GetShadowMask(int w, int h, float rad, float blur, int offsetY)
+{
+    ShadowKey key;
+    key.w = w; key.h = h; key.off = offsetY;
+    key.rad = (int)(rad * 16.0f + 0.5f);
+    key.blur = (int)(blur * 16.0f + 0.5f);
+    std::map<ShadowKey, ShadowMask>::iterator it = g_shadowMasks.find(key);
+    if (it != g_shadowMasks.end()) return it->second;
+    if (g_shadowMasks.size() >= 24) g_shadowMasks.clear();   // sheets resize with the window
+
+    ShadowMask m;
+    const int b = (int)std::ceil(blur);
+    m.b = b;
+    m.w = w + 2 * b;
+    m.h = h + 2 * b;
+    m.a.assign((size_t)m.w * m.h, 0);
+    m.hole0.assign(m.h, m.w);
+    m.hole1.assign(m.h, m.w);
+    RECT s = { b, b, b + w, b + h };    // the shadow's own shape, in mask coordinates
+    RECT shape = s;                     // the object casting it (offset back up)
+    OffsetRect(&shape, 0, -offsetY);
+    const float srad = ClampRadius(s, rad);
+    for (int y = 0; y < m.h; ++y)
+    {
+        unsigned char* row = &m.a[(size_t)y * m.w];
+        for (int x = 0; x < m.w; ++x)
+        {
+            if (x > shape.left && x < shape.right - 1 && y > shape.top && y < shape.bottom - 1 &&
+                SdRoundRect(x + 0.5f, y + 0.5f, shape, srad) < -1.0f)
+            {
+                if (m.hole0[y] == m.w) m.hole0[y] = x;
+                m.hole1[y] = x + 1;
+                continue;
+            }
+            float d = SdRoundRect(x + 0.5f, y + 0.5f, s, srad);
+            float t = d <= 0 ? 1.0f : 1.0f - Clamp01(d / blur);
+            if (t <= 0) continue;
+            row[x] = (unsigned char)(t * t * 255.0f + 0.5f);
+        }
+    }
+    return g_shadowMasks.insert(std::make_pair(key, m)).first->second;
+}
+
 static void DropShadow(Canvas& cv, const RECT& r, float rad, float blur, int offsetY, int opacity)
 {
+    if (blur < 1.0f) blur = 1.0f;
     RECT s = r;
     OffsetRect(&s, 0, offsetY);
+    int sw = s.right - s.left, sh = s.bottom - s.top;
+    if (sw <= 0 || sh <= 0) return;
     int b = (int)std::ceil(blur);
     int x0 = s.left - b, y0 = s.top - b, x1 = s.right + b, y1 = s.bottom + b;
     if (!ClipBox(cv, x0, y0, x1, y1)) return;
     GdiFlush();
-    rad = ClampRadius(s, rad);
+    const ShadowMask& m = GetShadowMask(sw, sh, rad, blur, offsetY);
+    int lut[256];
+    for (int i = 0; i < 256; ++i) lut[i] = Strength(i / 255.0f, opacity);
+    const int mx0 = x0 - (s.left - b), mx1 = x1 - (s.left - b);
     for (int y = y0; y < y1; ++y)
-        for (int x = x0; x < x1; ++x)
-        {
-            if (x > r.left && x < r.right - 1 && y > r.top && y < r.bottom - 1 &&
-                SdRoundRect(x + 0.5f, y + 0.5f, r, rad) < -1.0f) continue;
-            float d = SdRoundRect(x + 0.5f, y + 0.5f, s, rad);
-            float t = d <= 0 ? 1.0f : 1.0f - Clamp01(d / blur);
-            if (t <= 0) continue;
-            BlendDw(PixelAt(cv, x, y), 0, Strength(t * t, opacity));
-        }
+    {
+        const int my = y - (s.top - b);
+        const unsigned char* row = &m.a[(size_t)my * m.w];
+        DWORD* dst = PixelAt(cv, x0, y);
+        const int aEnd = std::min(mx1, m.hole0[my]);
+        for (int mx = mx0; mx < aEnd; ++mx)
+            if (row[mx]) BlendDw(dst + (mx - mx0), 0, lut[row[mx]]);
+        for (int mx = std::max(mx0, m.hole1[my]); mx < mx1; ++mx)
+            if (row[mx]) BlendDw(dst + (mx - mx0), 0, lut[row[mx]]);
+    }
 }
 
 static void FillCircle(Canvas& cv, float cx, float cy, float radius, COLORREF c, int opacity = 255,
@@ -1061,27 +1201,58 @@ static void FillPolygon(Canvas& cv, const float* xy, int n, COLORREF c, int opac
     GdiFlush();
     DWORD dc = ToDw(c);
     const int SS = 4;
+    // Same 4x4 sample grid and even-odd rule as a per-sample point-in-polygon test,
+    // but each sub-scanline intersects the edges once and then fills whole spans,
+    // instead of re-testing every edge for every sample.
+    const int W = x1 - x0;
+    const int base = SS * x0;               // global index of this row's first sample column
+    std::vector<int> cnt((size_t)W);
+    float xs[128];
     for (int y = y0; y < y1; ++y)
-        for (int x = x0; x < x1; ++x)
+    {
+        std::fill(cnt.begin(), cnt.end(), 0);
+        bool any = false;
+        for (int sy = 0; sy < SS; ++sy)
         {
-            int inside = 0;
-            for (int sy = 0; sy < SS; ++sy)
+            float py = y + (sy + 0.5f) / SS;
+            int m = 0;
+            for (int i = 0, j = n - 1; i < n; j = i++)
             {
-                float py = y + (sy + 0.5f) / SS;
-                for (int sx = 0; sx < SS; ++sx)
+                float xi = xy[2 * i], yi = xy[2 * i + 1], xj = xy[2 * j], yj = xy[2 * j + 1];
+                if (((yi > py) != (yj > py)) && m < 128)
+                    xs[m++] = (xj - xi) * (py - yi) / (yj - yi) + xi;
+            }
+            for (int a = 1; a < m; ++a)     // tiny insertion sort
+            {
+                float v = xs[a];
+                int k = a - 1;
+                while (k >= 0 && xs[k] > v) { xs[k + 1] = xs[k]; --k; }
+                xs[k + 1] = v;
+            }
+            for (int k = 0; k + 1 < m; k += 2)
+            {
+                // samples u with xs[k] <= (u + 0.5) / SS < xs[k + 1]
+                int ua = (int)std::ceil(xs[k] * SS - 0.5f) - base;
+                int ub = (int)std::ceil(xs[k + 1] * SS - 0.5f) - base;
+                if (ua < 0) ua = 0;
+                if (ub > SS * W) ub = SS * W;
+                if (ua >= ub) continue;
+                any = true;
+                int pa = ua / SS, pb = (ub - 1) / SS;
+                if (pa == pb) cnt[pa] += ub - ua;
+                else
                 {
-                    float px = x + (sx + 0.5f) / SS;
-                    bool in = false;
-                    for (int i = 0, j = n - 1; i < n; j = i++)
-                    {
-                        float xi = xy[2 * i], yi = xy[2 * i + 1], xj = xy[2 * j], yj = xy[2 * j + 1];
-                        if (((yi > py) != (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi) + xi)) in = !in;
-                    }
-                    if (in) ++inside;
+                    cnt[pa] += SS - (ua % SS);
+                    for (int p = pa + 1; p < pb; ++p) cnt[p] += SS;
+                    cnt[pb] += (ub - 1) % SS + 1;
                 }
             }
-            if (inside) BlendDw(PixelAt(cv, x, y), dc, Strength(inside / (float)(SS * SS), opacity));
         }
+        if (!any) continue;
+        DWORD* row = PixelAt(cv, x0, y);
+        for (int x = 0; x < W; ++x)
+            if (cnt[x]) BlendDw(row + x, dc, Strength(cnt[x] / (float)(SS * SS), opacity));
+    }
 }
 
 // Draws a bitmap with rounded corners. dim: 0..255 darkening, gray: 0..1 desaturation.
@@ -1135,6 +1306,20 @@ static void DrawBackdrop(Canvas& cv, const Bitmap32& tiny, const RECT& r, COLORR
     float s = std::max(rw / tiny.w, rh / tiny.h);
     float offX = (rw - tiny.w * s) * 0.5f, offY = (rh - tiny.h * s) * 0.5f;
     int fr = GetRValue(fadeTo), fg = GetGValue(fadeTo), fb = GetBValue(fadeTo);
+    // The horizontal sample positions and weights depend only on the column, so compute
+    // them once per call instead of once per pixel (this is redrawn on every panel scroll
+    // tick: ~150k pixels).
+    const int W = x1 - x0;
+    std::vector<int> colA((size_t)W), colB((size_t)W);
+    std::vector<float> colF((size_t)W);
+    for (int i = 0; i < W; ++i)
+    {
+        float u = ((x0 + i) - r.left - offX) / s - 0.5f;
+        int ux = (int)std::floor(u);
+        colF[i] = u - ux;
+        colA[i] = ClampI(ux, 0, tiny.w - 1);
+        colB[i] = ClampI(ux + 1, 0, tiny.w - 1);
+    }
     for (int y = y0; y < y1; ++y)
     {
         float t = (y - r.top) / rh;
@@ -1147,10 +1332,9 @@ static void DrawBackdrop(Canvas& cv, const Bitmap32& tiny, const RECT& r, COLORR
         DWORD* dst = PixelAt(cv, x0, y);
         for (int x = x0; x < x1; ++x, ++dst)
         {
-            float u = (x - r.left - offX) / s - 0.5f;
-            int ux = (int)std::floor(u);
-            float fx = u - ux;
-            int xa = ClampI(ux, 0, tiny.w - 1), xb = ClampI(ux + 1, 0, tiny.w - 1);
+            const int ci = x - x0;
+            float fx = colF[ci];
+            int xa = colA[ci], xb = colB[ci];
             DWORD p00 = tiny.px[ya * tiny.w + xa], p10 = tiny.px[ya * tiny.w + xb];
             DWORD p01 = tiny.px[yb * tiny.w + xa], p11 = tiny.px[yb * tiny.w + xb];
             float ch[3];
@@ -2049,18 +2233,46 @@ static std::wstring FindCoverSource(const Game& g, int& kind)
     return std::wstring();
 }
 
-struct CoverEntry { Bitmap32 img, tiny; int kind; };
-static std::map<std::wstring, CoverEntry> g_covers;
+struct CoverEntry
+{
+    Bitmap32 img, tiny;
+    int kind;
+    unsigned long long used;   // g_coverClock when this entry was last requested
+    CoverEntry() : kind(COVER_AUTO), used(0) {}
+};
 
-static std::wstring CoverKeyPrefix(unsigned uid) { return ToWStr(uid) + L"|"; }
+// Keyed by a plain struct: building a wstring key (several allocations) for every
+// card on every paint was a measurable cost on its own.
+struct CoverKey
+{
+    unsigned uid;
+    int w, h;
+    bool operator<(const CoverKey& o) const
+    {
+        if (uid != o.uid) return uid < o.uid;
+        if (w != o.w) return w < o.w;
+        return h < o.h;
+    }
+};
+
+static std::map<CoverKey, CoverEntry> g_covers;
+static unsigned long long g_coverClock = 1;          // advanced once per WM_PAINT
+static size_t g_coverBytes = 0;
+static const size_t kCoverBudget = 96u * 1024u * 1024u;
+
+static size_t CoverBytes(const CoverEntry& e) { return (e.img.px.size() + e.tiny.px.size()) * sizeof(DWORD); }
+static void ClearCovers() { g_covers.clear(); g_coverBytes = 0; }
 
 static const CoverEntry& GetCover(const Game& g, int w, int h)
 {
-    std::wstring key = CoverKeyPrefix(g.uid) + ToWStr(w) + L"x" + ToWStr(h);
-    std::map<std::wstring, CoverEntry>::iterator it = g_covers.find(key);
-    if (it != g_covers.end()) return it->second;
+    CoverKey key;
+    key.uid = g.uid; key.w = w; key.h = h;
+    std::map<CoverKey, CoverEntry>::iterator it = g_covers.find(key);
+    if (it != g_covers.end()) { it->second.used = g_coverClock; return it->second; }
 
-    CoverEntry e;
+    // Build straight into the cache slot so the (large) bitmaps are never copied.
+    CoverEntry& e = g_covers[key];
+    e.used = g_coverClock;
     int kind = COVER_AUTO;
     std::wstring src = FindCoverSource(g, kind);
     e.kind = COVER_AUTO;
@@ -2089,21 +2301,47 @@ static const CoverEntry& GetCover(const Game& g, int w, int h)
                 e.tiny.px[ty * 10 + tx] = (DWORD)(((sr / n) << 16) | ((sg / n) << 8) | (sb / n));
             }
     }
-    if (g_covers.size() > 600) g_covers.clear();   // keep memory bounded for huge libraries
-    return g_covers.insert(std::make_pair(key, e)).first->second;
+    g_coverBytes += CoverBytes(e);
+
+    // Keep memory bounded by evicting the least recently used covers. The old code
+    // threw the *whole* cache away past 600 entries, which made every visible card
+    // re-decode its image (synchronously, on the UI thread) on the next frame.
+    // Anything requested during the current frame is never evicted, so references
+    // handed out earlier in the same paint stay valid.
+    while (g_coverBytes > kCoverBudget)
+    {
+        std::map<CoverKey, CoverEntry>::iterator oldest = g_covers.end();
+        for (it = g_covers.begin(); it != g_covers.end(); ++it)
+            if (it->second.used < g_coverClock &&
+                (oldest == g_covers.end() || it->second.used < oldest->second.used))
+                oldest = it;
+        if (oldest == g_covers.end()) break;
+        g_coverBytes -= CoverBytes(oldest->second);
+        g_covers.erase(oldest);
+    }
+    return e;
 }
 
 static void PurgeCovers(unsigned uid)
 {
-    std::wstring prefix = CoverKeyPrefix(uid);
-    for (std::map<std::wstring, CoverEntry>::iterator it = g_covers.begin(); it != g_covers.end();)
+    for (std::map<CoverKey, CoverEntry>::iterator it = g_covers.begin(); it != g_covers.end();)
     {
-        if (it->first.compare(0, prefix.size(), prefix) == 0) g_covers.erase(it++);
+        if (it->first.uid == uid) { g_coverBytes -= CoverBytes(it->second); g_covers.erase(it++); }
         else ++it;
     }
 }
 
-static void PurgeIcons(const Game& g) { g_icons.erase(Lower(g.exe) + L"|" + g.name); }
+// Icons are GDI objects (the process-wide limit is ~10,000). They used to be dropped
+// from the map without DestroyIcon, so every debounced preview refresh in the edit
+// dialog leaked up to two handles.
+static void PurgeIcons(const Game& g)
+{
+    std::map<std::wstring, IconSet>::iterator it = g_icons.find(Lower(g.exe) + L"|" + g.name);
+    if (it == g_icons.end()) return;
+    if (it->second.row) DestroyIcon(it->second.row);
+    if (it->second.huge && it->second.huge != it->second.row) DestroyIcon(it->second.huge);
+    g_icons.erase(it);
+}
 
 // Copies an image into the launcher's covers folder; returns the relative path.
 static std::wstring CopyCoverIntoLibrary(const std::wstring& src, const std::wstring& gameName)
@@ -3030,6 +3268,21 @@ static void PaintGrid(Canvas& cv)
         const Game& g = g_games[g_view[i]];
         RECT hit = { cover.left, cover.top, cover.right, cover.bottom + G.titleH };
         AddHotClipped(hit, clip, H_CARD, (int)g.uid, true, &cell);
+
+        // A hover change only dirties one card, but the whole scene is walked on every
+        // paint. Cards that cannot touch the dirty rectangle are skipped entirely: no
+        // cover lookup, no shadow, no text measuring. (Their hot region is registered
+        // above.) The hovered card is always painted because painting it is what
+        // registers its play/favourite button regions.
+        bool hovered = g_hoverData == (int)g.uid &&
+                       (g_hoverId == H_CARD || g_hoverId == H_CARD_PLAY || g_hoverId == H_CARD_FAV);
+        if (!hovered)
+        {
+            RECT reach = cell;
+            InflateRect(&reach, S(40), S(40));   // shadow blur + offset extend past the cell
+            RECT touch;
+            if (!IntersectRect(&touch, &reach, &cv.clip)) continue;
+        }
         PaintCard(cv, G, cover, g, clip);
     }
     cv.PopClip();
@@ -4218,6 +4471,7 @@ static void CloseEditOverlay(bool save)
             {
                 PurgeIcons(*original);
                 *original = st->working;
+                original->launchState = -1;   // the path may have changed
                 PurgeCovers(st->originalUid);
                 SaveGames();
                 RebuildView();
@@ -4369,6 +4623,7 @@ static void LaunchGame(unsigned uid)
 {
     Game* g = GameByUid(uid);
     if (!g) return;
+    g->launchState = -1;   // decide on a fresh look, not on a cached answer
     if (!CanLaunch(*g))
     {
         ShowToast(L"Can't find " + FileNameOf(g->exe) + L" - use Edit to fix the path.", true);
@@ -4522,6 +4777,7 @@ static void DoRemove(unsigned uid)
     int vi = ViewIndexOf(uid);
     DeleteOwnedCover(g_games[i].cover);
     PurgeCovers(uid);
+    PurgeIcons(g_games[i]);
     g_games.erase(g_games.begin() + i);
     SaveGames();
     if (g_selUid == uid) g_selUid = 0;
@@ -4641,7 +4897,7 @@ static void CloseOverlay()
 static void SettingsChanged(bool coversToo)
 {
     ApplyTheme();
-    if (coversToo) g_covers.clear();
+    if (coversToo) ClearCovers();
     SaveSettings();
     UpdateWindowIcon();
     if (g_hSearch) InvalidateRect(g_hSearch, NULL, TRUE);
@@ -4820,6 +5076,35 @@ static void OnClick(int id, int data, POINT pt)
 // ===========================================================================
 // Main window procedure
 // ===========================================================================
+
+// The area a settings / edit sheet (with its shadow) can touch. Used to invalidate just
+// that region while the sheet animates instead of the whole window.
+static bool OverlayDirtyRect(RECT& out)
+{
+    if (!g_hMain) return false;
+    RECT client;
+    GetClientRect(g_hMain, &client);
+    RECT panel;
+    const int margin = S(56);
+    if (g_overlay == OV_EDIT && g_editDlg)
+    {
+        panel.left = g_editDlg->x;
+        panel.top = g_editDlg->y;
+        panel.right = panel.left + g_editDlg->width;
+        panel.bottom = panel.top + g_editDlg->height;
+    }
+    else if (g_overlay == OV_SETTINGS)
+    {
+        panel = SheetRect(std::min(S(700), (int)(client.right - client.left) - S(24)),
+                          g_shortH ? S(680) : S(940));
+    }
+    else return false;
+    out.left   = std::max<LONG>(client.left,   (LONG)panel.left   - (LONG)margin);
+    out.top    = std::max<LONG>(client.top,    (LONG)panel.top    - (LONG)margin);
+    out.right  = std::min<LONG>(client.right,  (LONG)panel.right  + (LONG)margin);
+    out.bottom = std::min<LONG>(client.bottom, (LONG)panel.bottom + (LONG)margin);
+    return out.right > out.left && out.bottom > out.top;
+}
 
 static void UpdateHover(POINT p)
 {
@@ -5062,6 +5347,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     {
         PAINTSTRUCT ps;
         HDC hdc = BeginPaint(h, &ps);
+        ++g_coverClock;   // covers requested from here on are protected from eviction this frame
         {
             Canvas cv(hdc, ps.rcPaint, ps.rcPaint.left, ps.rcPaint.top);
             PaintScene(cv);
@@ -5209,7 +5495,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             Repaint();
             return 0;
         }
-        if (g_accentDrag) { g_accentDrag = false; ReleaseCapture(); g_covers.clear(); SaveSettings(); Repaint(); return 0; }
+        if (g_accentDrag) { g_accentDrag = false; ReleaseCapture(); ClearCovers(); SaveSettings(); Repaint(); return 0; }
         if (g_drag) { g_drag = 0; ReleaseCapture(); Repaint(); return 0; }
         int id = g_pressId, data = g_pressData;
         g_pressId = H_NONE;
@@ -5387,15 +5673,25 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             Repaint();
         }
         else if (wp == TIMER_ANIM) {
-            bool active = false;
+            // Each tick used to end in Repaint(), i.e. a full-window invalidate, even for
+            // a button hover that only moves one control by a pixel (about 7 full repaints
+            // per hover change). Now every animation reports what it dirtied and only that
+            // is invalidated.
+            bool active = false, full = false, sheet = false, hoverAnim = false;
             float hoverTarget = g_hoverId == H_NONE ? 0.0f : 1.0f;
             float hoverDelta = hoverTarget - g_buttonHoverProgress;
             if (std::fabs(hoverDelta) > 0.025f) {
                 g_buttonHoverProgress += hoverDelta * 0.48f;
                 active = true;
-            } else g_buttonHoverProgress = hoverTarget;
-            if (g_themeFade > 0) { g_themeFade = std::max(0, g_themeFade - 18); active = true; }
+                hoverAnim = true;
+            } else if (g_buttonHoverProgress != hoverTarget) {
+                g_buttonHoverProgress = hoverTarget;
+                hoverAnim = true;      // one last frame at the settled value
+            }
+            if (g_themeFade > 0) { g_themeFade = std::max(0, g_themeFade - 18); active = true; full = true; }
             if (g_overlay != OV_NONE && g_overlayProgress < 1.0f) {
+                if (g_overlay == OV_SETTINGS || g_overlay == OV_EDIT) sheet = true;
+                else full = true;      // the confirm dialog fades the whole backdrop
                 // Time-based easing stays smooth even when timer messages are delayed.
                 float t = (float)(GetTickCount() - g_overlayStartTick) / 190.0f;
                 if (t > 1.0f) t = 1.0f;
@@ -5417,38 +5713,25 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             }
             for (int i = 0; i < 4; ++i) if (g_togglePosition[i] >= 0.0f) {
                 bool target = BehaviourToggleValue(i);
-                float d = (target ? 1.0f : 0.0f) - g_togglePosition[i];
-                if (std::fabs(d) < 0.008f) g_togglePosition[i] = target ? 1.0f : 0.0f;
-                else { g_togglePosition[i] += d * 0.34f; active = true; }
+                float goal = target ? 1.0f : 0.0f;
+                float d = goal - g_togglePosition[i];
+                if (std::fabs(d) < 0.008f)
+                {
+                    if (g_togglePosition[i] != goal) { g_togglePosition[i] = goal; sheet = true; }
+                }
+                else { g_togglePosition[i] += d * 0.34f; active = true; sheet = true; }
             }
-            if ((g_overlay == OV_SETTINGS || g_overlay == OV_EDIT) && g_overlayProgress < 1.0f)
+
+            if (full) InvalidateRect(h, NULL, FALSE);
+            else
             {
-                RECT client;
-                GetClientRect(h, &client);
-                RECT panel;
-                int margin = S(56);
-                if (g_overlay == OV_EDIT && g_editDlg)
-                {
-                    panel.left = g_editDlg->x;
-                    panel.top = g_editDlg->y;
-                    panel.right = panel.left + g_editDlg->width;
-                    panel.bottom = panel.top + g_editDlg->height;
-                    margin = S(56);
-                }
-                else
-                {
-                    panel = SheetRect(std::min(S(700), (int)(client.right - client.left) - S(24)),
-                                      g_shortH ? S(680) : S(940));
-                }
-                RECT dirty = {
-                    std::max<LONG>(client.left, (LONG)panel.left - (LONG)margin),
-                    std::max<LONG>(client.top, (LONG)panel.top - (LONG)margin),
-                    std::min<LONG>(client.right, (LONG)panel.right + (LONG)margin),
-                    std::min<LONG>(client.bottom, (LONG)panel.bottom + (LONG)margin)
-                };
-                InvalidateRect(h, &dirty, FALSE);
+                RECT dirty;
+                if (sheet && OverlayDirtyRect(dirty)) InvalidateRect(h, &dirty, FALSE);
+                if (hoverAnim)
+                    for (size_t i = 0; i < g_hots.size(); ++i)
+                        if (g_hots[i].id == g_buttonAnimId && g_hots[i].data == g_buttonAnimData)
+                            RepaintRect(g_hots[i].vis);
             }
-            else Repaint();
             if (!active) KillTimer(h, TIMER_ANIM);
         }
         return 0;
@@ -5509,6 +5792,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     }
 
     case WM_ACTIVATE:
+        if (LOWORD(wp) != WA_INACTIVE) InvalidateLaunchCache(g_games);   // files may have moved while we were in the background
         if (!g_editDlg && LOWORD(wp) != WA_INACTIVE && GetFocus() != g_hSearch) SetFocus(h);
         Repaint();
         return 0;
