@@ -2371,7 +2371,8 @@ struct CoverEntry
     Bitmap32 img, tiny;
     int kind;
     unsigned long long used;   // g_coverClock when this entry was last requested
-    CoverEntry() : kind(COVER_AUTO), used(0) {}
+    bool pending;              // placeholder shown while the real image waits for decode budget
+    CoverEntry() : kind(COVER_AUTO), used(0), pending(false) {}
 };
 
 // Keyed by a plain struct: building a wstring key (several allocations) for every
@@ -2389,6 +2390,25 @@ struct CoverKey
 };
 
 static std::map<CoverKey, CoverEntry> g_covers;
+// Decoding a cover file is synchronous. Opening a big library used to decode every visible
+// cover inside a single WM_PAINT, freezing the window. Each paint now gets a small time
+// budget (always at least one decode, so progress is guaranteed); covers over budget are
+// drawn as the generated placeholder and finished on the following frames.
+static LONGLONG g_qpcFreq = 0, g_paintStart = 0;
+static int g_paintDecodes = 0;
+static bool g_coverPending = false;
+static LONGLONG QpcNow() { LARGE_INTEGER v; QueryPerformanceCounter(&v); return v.QuadPart; }
+static void BeginCoverBudget()
+{
+    if (!g_qpcFreq) { LARGE_INTEGER f; QueryPerformanceFrequency(&f); g_qpcFreq = f.QuadPart ? f.QuadPart : 1; }
+    g_paintStart = QpcNow();
+    g_paintDecodes = 0;
+}
+static bool DecodeBudgetLeft()
+{
+    if (g_paintDecodes == 0 || !g_qpcFreq) return true;
+    return (QpcNow() - g_paintStart) * 1000 / g_qpcFreq < 12;
+}
 static unsigned long long g_coverClock = 1;          // advanced once per WM_PAINT
 static size_t g_coverBytes = 0;
 static const size_t kCoverBudget = 96u * 1024u * 1024u;
@@ -2401,15 +2421,35 @@ static const CoverEntry& GetCover(const Game& g, int w, int h)
     CoverKey key;
     key.uid = g.uid; key.w = w; key.h = h;
     std::map<CoverKey, CoverEntry>::iterator it = g_covers.find(key);
-    if (it != g_covers.end()) { it->second.used = g_coverClock; return it->second; }
-
-    // Build straight into the cache slot so the (large) bitmaps are never copied.
-    CoverEntry& e = g_covers[key];
-    e.used = g_coverClock;
+    CoverEntry* ep;
+    if (it != g_covers.end())
+    {
+        ep = &it->second;
+        ep->used = g_coverClock;
+        if (!ep->pending) return *ep;
+        if (!DecodeBudgetLeft()) { g_coverPending = true; return *ep; }
+        // Budget available: replace the placeholder in place (references stay valid).
+        g_coverBytes -= CoverBytes(*ep);
+        *ep = CoverEntry();
+        ep->used = g_coverClock;
+    }
+    else
+    {
+        // Build straight into the cache slot so the (large) bitmaps are never copied.
+        ep = &g_covers[key];
+        ep->used = g_coverClock;
+    }
+    CoverEntry& e = *ep;
     int kind = COVER_AUTO;
     std::wstring src = FindCoverSource(g, kind);
     e.kind = COVER_AUTO;
-    if (!src.empty() && LoadImageCover(src, w, h, e.img)) e.kind = kind;
+    if (!src.empty() && !DecodeBudgetLeft())
+    {
+        e.pending = true;
+        g_coverPending = true;
+        RenderAutoCover(e.img, w, h, g);
+    }
+    else if (!src.empty() && (++g_paintDecodes, LoadImageCover(src, w, h, e.img))) e.kind = kind;
     else RenderAutoCover(e.img, w, h, g);
 
     // tiny blurred copy for backdrops: box-average down to 10 x 15
@@ -2528,7 +2568,7 @@ enum
 };
 
 static const UINT WM_APP_EXITED = WM_APP + 2;
-static const UINT_PTR TIMER_TOAST = 1, TIMER_SCROLL = 2, TIMER_CLOCK = 3, TIMER_ANIM = 4;
+static const UINT_PTR TIMER_TOAST = 1, TIMER_SCROLL = 2, TIMER_CLOCK = 3, TIMER_ANIM = 4, TIMER_COVERS = 6;
 
 struct Scroller { float pos, target; int content, view; };
 
@@ -2639,11 +2679,31 @@ static int CountFilter(int f)
     return n;
 }
 
+// Case-insensitive substring test; `q` is already lower-case. Avoids the four lower-cased
+// string copies per game that every keystroke in the search box used to make.
+static inline wchar_t LowerCh(wchar_t c)
+{
+    return c < 128 ? (c >= L'A' && c <= L'Z' ? (wchar_t)(c + 32) : c)
+                   : (wchar_t)(UINT_PTR)CharLowerW((LPWSTR)(UINT_PTR)c);
+}
+static bool ContainsLower(const std::wstring& hay, const std::wstring& q)
+{
+    const size_t n = hay.size(), m = q.size();
+    if (m > n) return false;
+    for (size_t i = 0; i + m <= n; ++i)
+    {
+        size_t k = 0;
+        while (k < m && LowerCh(hay[i + k]) == q[k]) ++k;
+        if (k == m) return true;
+    }
+    return false;
+}
+
 static bool Matches(const Game& g, const std::wstring& q)
 {
     if (q.empty()) return true;
-    return Lower(g.name).find(q) != std::wstring::npos || Lower(g.genre).find(q) != std::wstring::npos ||
-           Lower(g.developer).find(q) != std::wstring::npos || Lower(g.notes).find(q) != std::wstring::npos;
+    return ContainsLower(g.name, q) || ContainsLower(g.genre, q) ||
+           ContainsLower(g.developer, q) || ContainsLower(g.notes, q);
 }
 
 static void RebuildView()
@@ -5492,11 +5552,14 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         PAINTSTRUCT ps;
         HDC hdc = BeginPaint(h, &ps);
         ++g_coverClock;   // covers requested from here on are protected from eviction this frame
+        BeginCoverBudget();
+        g_coverPending = false;
         {
             Canvas cv(hdc, ps.rcPaint, ps.rcPaint.left, ps.rcPaint.top);
             PaintScene(cv);
         }
         EndPaint(h, &ps);
+        if (g_coverPending) SetTimer(h, TIMER_COVERS, 16, NULL);   // finish deferred covers next frame
         return 0;
     }
 
@@ -5788,7 +5851,12 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     }
 
     case WM_TIMER:
-        if (wp == TIMER_TOAST)
+        if (wp == TIMER_COVERS)
+        {
+            KillTimer(h, TIMER_COVERS);
+            InvalidateRect(h, NULL, FALSE);
+        }
+        else if (wp == TIMER_TOAST)
         {
             KillTimer(h, TIMER_TOAST);
             g_toast.clear();
