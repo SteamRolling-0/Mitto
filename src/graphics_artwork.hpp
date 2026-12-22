@@ -126,15 +126,8 @@ static HICON CreateLogoIconOld(int n)
     return icon;
 }
 
-static COLORREF PaletteColor(const std::wstring& name)
-{
-    unsigned h = 0;
-    for (wchar_t c : name) h = h * 31 + (unsigned)towlower(c);
-    return kTilePalette[h % (sizeof(kTilePalette) / sizeof(kTilePalette[0]))];
-}
-
-struct IconSet { HICON row, huge; COLORREF accent; };
-static std::map<std::wstring, IconSet> g_icons;
+static std::map<std::wstring, HICON> g_icons;   // large icon for generated covers (NULL = none)
+static std::wstring IconKey(const Game& g) { return Lower(g.exe) + L"|" + g.name; }
 
 typedef UINT (WINAPI *PrivateExtractIconsFn)(LPCWSTR, int, int, int, HICON*, UINT*, UINT, UINT);
 
@@ -156,82 +149,19 @@ static HICON ExtractIconSized(const std::wstring& path, int size)
     return icon;
 }
 
-// Dominant colour of an icon, favouring saturated pixels.
-static COLORREF IconAccent(HICON icon, COLORREF fallback)
+static HICON GetIconFor(const Game& g)
 {
-    ICONINFO ii;
-    if (!GetIconInfo(icon, &ii)) return fallback;
-    COLORREF result = fallback;
-    if (ii.hbmColor)
-    {
-        BITMAP bm;
-        if (GetObject(ii.hbmColor, sizeof(bm), &bm) && bm.bmWidth > 0 && bm.bmHeight > 0)
-        {
-            int w = bm.bmWidth, h = bm.bmHeight;
-            BITMAPINFO bi;
-            ZeroMemory(&bi, sizeof(bi));
-            bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-            bi.bmiHeader.biWidth = w;
-            bi.bmiHeader.biHeight = -h;
-            bi.bmiHeader.biPlanes = 1;
-            bi.bmiHeader.biBitCount = 32;
-            bi.bmiHeader.biCompression = BI_RGB;
-            std::vector<DWORD> px((size_t)w * h);
-            HDC dc = GetDC(NULL);
-            if (GetDIBits(dc, ii.hbmColor, 0, h, &px[0], &bi, DIB_RGB_COLORS) == h)
-            {
-                bool hasAlpha = false;
-                for (size_t i = 0; i < px.size() && !hasAlpha; ++i) hasAlpha = (px[i] >> 24) != 0;
-                double sr = 0, sg = 0, sb = 0, sw = 0;
-                for (size_t i = 0; i < px.size(); ++i)
-                {
-                    DWORD p = px[i];
-                    int a = hasAlpha ? (int)(p >> 24) : 255;
-                    if (a < 128) continue;
-                    int r = (p >> 16) & 0xFF, g = (p >> 8) & 0xFF, b = p & 0xFF;
-                    int mx = std::max(r, std::max(g, b)), mn = std::min(r, std::min(g, b));
-                    if (mx < 30) continue;
-                    double wgt = 1.0 + (mx - mn) * (mx - mn) / 64.0;
-                    sr += r * wgt; sg += g * wgt; sb += b * wgt; sw += wgt;
-                }
-                if (sw > 0)
-                {
-                    COLORREF c = RGB((int)(sr / sw), (int)(sg / sw), (int)(sb / sw));
-                    int mx = std::max((int)GetRValue(c), std::max((int)GetGValue(c), (int)GetBValue(c)));
-                    int mn = std::min((int)GetRValue(c), std::min((int)GetGValue(c), (int)GetBValue(c)));
-                    result = (mx - mn < 40) ? Mix(c, fallback, 0.6) : c;   // too grey: lean on palette
-                }
-            }
-            ReleaseDC(NULL, dc);
-        }
-        DeleteObject(ii.hbmColor);
-    }
-    if (ii.hbmMask) DeleteObject(ii.hbmMask);
-    return result;
-}
-
-static const IconSet& GetIcons(const Game& g)
-{
-    std::wstring key = Lower(g.exe) + L"|" + g.name;
-    std::map<std::wstring, IconSet>::iterator it = g_icons.find(key);
+    std::wstring key = IconKey(g);
+    std::map<std::wstring, HICON>::iterator it = g_icons.find(key);
     if (it != g_icons.end()) return it->second;
-    IconSet s;
-    s.row = s.huge = NULL;
-    s.accent = PaletteColor(g.name);
+    HICON icon = NULL;
     if (!IsUri(g.exe) && FileExists(g.exe))
     {
-        s.huge = ExtractIconSized(g.exe, 128);
-        s.row = ExtractIconSized(g.exe, S(32));
-        if (!s.huge || !s.row)
-        {
-            HICON large = NULL;
-            ExtractIconExW(g.exe.c_str(), 0, &large, NULL, 1);
-            if (!s.huge) s.huge = large;
-            if (!s.row) s.row = large;
-        }
-        if (s.huge) s.accent = IconAccent(s.huge, s.accent);
+        icon = ExtractIconSized(g.exe, 128);
+        if (!icon) ExtractIconExW(g.exe.c_str(), 0, &icon, NULL, 1);
     }
-    return g_icons.insert(std::make_pair(key, s)).first->second;
+    g_icons[key] = icon;
+    return icon;
 }
 
 // ---- GDI+ (loaded at runtime) for decoding JPG / PNG / BMP / GIF ----------
@@ -329,13 +259,16 @@ static bool LoadImageCover(const std::wstring& path, int w, int h, Bitmap32& out
     return done;
 }
 
-// Draws an automatic cover for a game: tinted gradient, its icon and its name.
-static void RenderAutoCover(Bitmap32& out, int w, int h, const Game& g)
+// Draws an automatic cover for a game: tinted gradient, its icon and its name. A
+// placeholder leaves the icon out unless it is already loaded: reading icons out of
+// executables is the slow part, and it is what the decode budget exists to spread out.
+static void RenderAutoCover(Bitmap32& out, int w, int h, const Game& g, bool placeholder = false)
 {
     RECT all = { 0, 0, w, h };
     Canvas cv(NULL, all, 0, 0);
     if (!cv.px) return;
-    const IconSet& ic = GetIcons(g);
+    const bool iconReady = !placeholder || g_icons.count(IconKey(g)) != 0;
+    const HICON icon = iconReady ? GetIconFor(g) : NULL;
     // Automatic cover backgrounds follow the launcher's selected accent;
     // the extracted game icon itself remains unchanged.
     COLORREF acc = A;
@@ -362,9 +295,9 @@ static void RenderAutoCover(Bitmap32& out, int w, int h, const Game& g)
     float cx = w * 0.5f, cy = h * (tiny ? 0.5f : 0.37f);
     FillCircle(cv, cx, cy, is * 0.80f, C_WHITE, 16);
     FillCircle(cv, cx, cy, is * 0.64f, C_WHITE, 18);
-    if (ic.huge)
-        DrawIconEx(cv.dc, (int)(cx - is / 2), (int)(cy - is / 2), ic.huge, is, is, 0, NULL, DI_NORMAL);
-    else
+    if (icon)
+        DrawIconEx(cv.dc, (int)(cx - is / 2), (int)(cy - is / 2), icon, is, is, 0, NULL, DI_NORMAL);
+    else if (iconReady)
     {
         std::wstring letter = L"?";
         for (wchar_t ch : g.name)
@@ -468,8 +401,9 @@ struct CoverKey
 static std::map<CoverKey, CoverEntry> g_covers;
 // Decoding a cover file is synchronous. Opening a big library used to decode every visible
 // cover inside a single WM_PAINT, freezing the window. Each paint now gets a small time
-// budget (always at least one decode, so progress is guaranteed); covers over budget are
-// drawn as the generated placeholder and finished on the following frames.
+// budget (always at least one cover, so progress is guaranteed); covers over budget are
+// drawn as the generated placeholder and finished on the following frames. Generated covers
+// count too: finding out that there is no image and extracting the icon also hit the disk.
 static LONGLONG g_qpcFreq = 0, g_paintStart = 0;
 static int g_paintDecodes = 0;
 static bool g_coverPending = false;
@@ -491,6 +425,15 @@ static const size_t kCoverBudget = 96u * 1024u * 1024u;
 
 static size_t CoverBytes(const CoverEntry& e) { return (e.img.px.size() + e.tiny.px.size()) * sizeof(DWORD); }
 static void ClearCovers() { g_covers.clear(); g_coverBytes = 0; }
+// Only generated covers use the accent colour; decoded images survive an accent change.
+static void ClearAutoCovers()
+{
+    for (std::map<CoverKey, CoverEntry>::iterator it = g_covers.begin(); it != g_covers.end();)
+    {
+        if (it->second.kind == COVER_AUTO) { g_coverBytes -= CoverBytes(it->second); g_covers.erase(it++); }
+        else ++it;
+    }
+}
 
 static const CoverEntry& GetCover(const Game& g, int w, int h)
 {
@@ -516,17 +459,21 @@ static const CoverEntry& GetCover(const Game& g, int w, int h)
         ep->used = g_coverClock;
     }
     CoverEntry& e = *ep;
-    int kind = COVER_AUTO;
-    std::wstring src = FindCoverSource(g, kind);
     e.kind = COVER_AUTO;
-    if (!src.empty() && !DecodeBudgetLeft())
+    if (!DecodeBudgetLeft())
     {
         e.pending = true;
         g_coverPending = true;
-        RenderAutoCover(e.img, w, h, g);
+        RenderAutoCover(e.img, w, h, g, true);
     }
-    else if (!src.empty() && (++g_paintDecodes, LoadImageCover(src, w, h, e.img))) e.kind = kind;
-    else RenderAutoCover(e.img, w, h, g);
+    else
+    {
+        ++g_paintDecodes;
+        int kind = COVER_AUTO;
+        std::wstring src = FindCoverSource(g, kind);
+        if (!src.empty() && LoadImageCover(src, w, h, e.img)) e.kind = kind;
+        else RenderAutoCover(e.img, w, h, g);
+    }
 
     // tiny blurred copy for backdrops: box-average down to 10 x 15
     if (e.img.w > 0)
@@ -585,10 +532,9 @@ static void PurgeCovers(unsigned uid)
 // dialog leaked up to two handles.
 static void PurgeIcons(const Game& g)
 {
-    std::map<std::wstring, IconSet>::iterator it = g_icons.find(Lower(g.exe) + L"|" + g.name);
+    std::map<std::wstring, HICON>::iterator it = g_icons.find(IconKey(g));
     if (it == g_icons.end()) return;
-    if (it->second.row) DestroyIcon(it->second.row);
-    if (it->second.huge && it->second.huge != it->second.row) DestroyIcon(it->second.huge);
+    if (it->second) DestroyIcon(it->second);
     g_icons.erase(it);
 }
 
@@ -605,9 +551,16 @@ static std::wstring CopyCoverIntoLibrary(const std::wstring& src, const std::wst
         if (safe.size() >= 40) break;
     }
     if (safe.empty()) safe = L"game";
-    std::wstring rel = L"covers\\" + safe + L"_" + ToWStr(Now()) + ExtOf(src);
-    if (!CopyFileW(src.c_str(), (g_appDir + L"\\" + rel).c_str(), FALSE)) return std::wstring();
-    return rel;
+    // Never reuse a name: two covers set within the same second used to share one file,
+    // and deleting the "old" cover afterwards then deleted the new one.
+    const std::wstring base = L"covers\\" + safe + L"_" + ToWStr(Now()), ext = ExtOf(src);
+    for (int n = 0; n < 100; ++n)
+    {
+        std::wstring rel = base + (n ? L"_" + ToWStr(n) : std::wstring()) + ext;
+        if (CopyFileW(src.c_str(), (g_appDir + L"\\" + rel).c_str(), TRUE)) return rel;
+        if (GetLastError() != ERROR_FILE_EXISTS) break;
+    }
+    return std::wstring();
 }
 
 static void DeleteOwnedCover(const std::wstring& rel)

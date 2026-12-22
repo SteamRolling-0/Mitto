@@ -70,7 +70,7 @@ static void PaintSettings(Canvas& cv)
     GetClientRect(g_hMain, &cl);
     RECT r = SheetRect(std::min(S(700), (int)(cl.right - cl.left) - S(24)), c ? S(680) : S(940));
     Sheet(cv, r);
-    AddHot(r, H_OV_PANEL, 0, false);
+    AddHot(r, H_OV_PANEL, 0, false, &kNoVisual);
     int pad = c ? S(24) : S(34);
     int x0 = r.left + pad, x1 = r.right - pad, y = r.top + (c ? S(18) : S(26));
 
@@ -237,7 +237,7 @@ static void PaintConfirm(Canvas& cv)
     if (!g) return;
     RECT r = SheetRect(S(440), S(190));
     Sheet(cv, r);
-    AddHot(r, H_OV_PANEL, 0, false);
+    AddHot(r, H_OV_PANEL, 0, false, &kNoVisual);
     int x0 = r.left + S(28), x1 = r.right - S(28);
     FillCircle(cv, x0 + Sf(20), r.top + Sf(48), Sf(20), Mix(C_RED, T.card, 0.8));
     GlyphWarning(cv, x0 + Sf(20), r.top + Sf(47), Sf(17), C_RED, Mix(C_RED, T.card, 0.8));
@@ -287,7 +287,7 @@ static void PaintScene(Canvas& cv)
         Shade(cv, all, C_BLACK, 118);
         g_hots.clear();
         g_tipText.clear();
-        AddHot(all, H_OV_BG, 0, false);
+        AddHot(all, H_OV_BG, 0, false, &kNoVisual);
 
         // Render the Settings sheet on every frame, exactly like the
         // Add/Edit panel. The entrance uses the same time-based fade/pop;
@@ -318,48 +318,10 @@ static void PaintScene(Canvas& cv)
         Canvas sheet(NULL, paintRect, 0, 0);
         if (cv.px && sheet.px)
         {
-            RECT overlap = {
-                std::max<LONG>(paintRect.left, (LONG)cv.ox),
-                std::max<LONG>(paintRect.top, (LONG)cv.oy),
-                std::min<LONG>(paintRect.right, (LONG)cv.ox + (LONG)cv.w),
-                std::min<LONG>(paintRect.bottom, (LONG)cv.oy + (LONG)cv.h)
-            };
-            if (overlap.right > overlap.left && overlap.bottom > overlap.top)
-            {
-                for (int y = overlap.top; y < overlap.bottom; ++y)
-                {
-                    DWORD* dst = sheet.px + (size_t)(y - sheet.oy) * sheet.w + (overlap.left - sheet.ox);
-                    DWORD* src = cv.px + (size_t)(y - cv.oy) * cv.w + (overlap.left - cv.ox);
-                    memcpy(dst, src, (size_t)(overlap.right - overlap.left) * sizeof(DWORD));
-                }
-            }
+            RECT blend = CopyBackdrop(sheet, cv, paintRect);
             PaintSettings(sheet);
-            int alpha = (int)(255.0f * overlayEase + 0.5f);
-            const unsigned invAlpha = 255u - (unsigned)alpha;
-            RECT blend = {
-                std::max<LONG>(paintRect.left, (LONG)cv.ox),
-                std::max<LONG>(paintRect.top, (LONG)cv.oy),
-                std::min<LONG>(paintRect.right, (LONG)cv.ox + (LONG)cv.w),
-                std::min<LONG>(paintRect.bottom, (LONG)cv.oy + (LONG)cv.h)
-            };
-            if (!BlendCanvases(cv, blend.left, blend.top,
-                               blend.right - blend.left, blend.bottom - blend.top,
-                               sheet, blend.left, blend.top, (BYTE)alpha))
-            {
-                for (int y = blend.top; y < blend.bottom; ++y)
-                {
-                    DWORD* dst = cv.px + (size_t)(y - cv.oy) * cv.w + (blend.left - cv.ox);
-                    DWORD* src = sheet.px + (size_t)(y - sheet.oy) * sheet.w + (blend.left - sheet.ox);
-                    for (int x = blend.left; x < blend.right; ++x, ++src, ++dst)
-                    {
-                        unsigned rb = (((*src & 0x00FF00FFu) * (unsigned)alpha) +
-                                       ((*dst & 0x00FF00FFu) * invAlpha)) >> 8;
-                        unsigned g = (((*src & 0x0000FF00u) * (unsigned)alpha) +
-                                      ((*dst & 0x0000FF00u) * invAlpha)) >> 8;
-                        *dst = (rb & 0x00FF00FFu) | (g & 0x0000FF00u);
-                    }
-                }
-            }
+            BlendCanvases(cv, blend.left, blend.top, blend.right - blend.left, blend.bottom - blend.top,
+                          sheet, blend.left, blend.top, (BYTE)(int)(255.0f * overlayEase + 0.5f));
         }
     }
     else if (g_overlay == OV_EDIT)
@@ -371,7 +333,7 @@ static void PaintScene(Canvas& cv)
         RECT all;
         GetClientRect(g_hMain, &all);
         Shade(cv, all, C_BLACK, (int)(150.0f * g_overlayProgress));
-        AddHot(all, H_OV_BG, 0, false);
+        AddHot(all, H_OV_BG, 0, false, &kNoVisual);
         PaintConfirm(cv);
     }
 }

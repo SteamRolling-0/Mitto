@@ -12,6 +12,28 @@ struct Bitmap32
     Bitmap32() : w(0), h(0) {}
 };
 
+// The window's back buffer is kept between paints: allocating (and page-faulting in) a
+// window-sized DIB for every frame cost more than drawing most of what goes into it.
+// It only ever grows; a paint uses its top-left corner.
+struct BackBuffer { HBITMAP bmp; DWORD* px; int w, h; bool busy; };
+static BackBuffer g_backBuffer = { NULL, NULL, 0, 0, false };
+
+static HBITMAP CreateCanvasBitmap(HDC dc, int w, int h, DWORD** px)
+{
+    BITMAPINFO bi;
+    ZeroMemory(&bi, sizeof(bi));
+    bi.bmiHeader.biSize        = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth       = w;
+    bi.bmiHeader.biHeight      = -h;
+    bi.bmiHeader.biPlanes      = 1;
+    bi.bmiHeader.biBitCount    = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    void* bits = NULL;
+    HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
+    *px = (DWORD*)bits;
+    return bmp;
+}
+
 struct Canvas
 {
     HDC     target, dc;
@@ -19,28 +41,33 @@ struct Canvas
     HGDIOBJ old;
     DWORD*  px;
     int     w, h, ox, oy, dx, dy;
+    int     stride;             // DWORDs per row (the shared back buffer can be wider than w)
+    bool    shared;             // bmp is g_backBuffer's
     RECT    clip;
     std::vector<RECT> clipStack;
 
     Canvas(HDC t, const RECT& logical, int dstX, int dstY)
         : target(t), dc(NULL), bmp(NULL), old(NULL), px(NULL),
           w(logical.right - logical.left), h(logical.bottom - logical.top),
-          ox(logical.left), oy(logical.top), dx(dstX), dy(dstY)
+          ox(logical.left), oy(logical.top), dx(dstX), dy(dstY), stride(0), shared(false)
     {
         if (w < 1) w = 1;
         if (h < 1) h = 1;
         SetRect(&clip, ox, oy, ox + w, oy + h);
-        BITMAPINFO bi;
-        ZeroMemory(&bi, sizeof(bi));
-        bi.bmiHeader.biSize        = sizeof(BITMAPINFOHEADER);
-        bi.bmiHeader.biWidth       = w;
-        bi.bmiHeader.biHeight      = -h;
-        bi.bmiHeader.biPlanes      = 1;
-        bi.bmiHeader.biBitCount    = 32;
-        bi.bmiHeader.biCompression = BI_RGB;
-        void* bits = NULL;
-        bmp = CreateDIBSection(t, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
-        px = (DWORD*)bits;
+        BackBuffer& bb = g_backBuffer;
+        if (t && !bb.busy)
+        {
+            if (!bb.px || bb.w < w || bb.h < h)
+            {
+                int nw = std::max(bb.w, w), nh = std::max(bb.h, h);
+                if (bb.bmp) DeleteObject(bb.bmp);
+                bb.bmp = CreateCanvasBitmap(t, nw, nh, &bb.px);
+                bb.w = bb.px ? nw : 0;
+                bb.h = bb.px ? nh : 0;
+            }
+            if (bb.px) { bmp = bb.bmp; px = bb.px; stride = bb.w; bb.busy = shared = true; }
+        }
+        if (!shared) { bmp = CreateCanvasBitmap(t, w, h, &px); stride = w; }
         dc = CreateCompatibleDC(t);
         old = SelectObject(dc, bmp);
         SetWindowOrgEx(dc, ox, oy, NULL);
@@ -55,8 +82,18 @@ struct Canvas
             BitBlt(target, dx, dy, w, h, dc, 0, 0, SRCCOPY);
         }
         SelectObject(dc, old);
-        DeleteObject(bmp);
+        if (shared) g_backBuffer.busy = false;
+        else DeleteObject(bmp);
         DeleteDC(dc);
+    }
+    // Moves the coordinate origin to (x, y) so that content laid out from (0, 0) can be
+    // drawn in place. Undo with the negated offset, at the same PushClip depth.
+    void Shift(int x, int y)
+    {
+        ox -= x;
+        oy -= y;
+        OffsetRect(&clip, -x, -y);
+        SetWindowOrgEx(dc, ox, oy, NULL);
     }
     void PushClip(const RECT& r)
     {
@@ -80,12 +117,12 @@ typedef BOOL (WINAPI *AlphaBlendProc)(HDC, int, int, int, int, HDC, int, int, in
 
 // Use the Windows GDI alpha compositor for panel fades instead of doing
 // hundreds of thousands of per-pixel channel operations on the UI thread.
-static bool BlendCanvases(Canvas& dst, int dx, int dy, int w, int h,
+// (Plain per-pixel blend where msimg32 is unavailable.)
+static void BlendCanvases(Canvas& dst, int dx, int dy, int w, int h,
                           Canvas& src, int sx, int sy, BYTE alpha)
 {
-    if (w <= 0 || h <= 0) return true;
-    if (alpha == 255)
-        return BitBlt(dst.dc, dx, dy, w, h, src.dc, sx, sy, SRCCOPY) != FALSE;
+    if (w <= 0 || h <= 0) return;
+    if (alpha == 255 && BitBlt(dst.dc, dx, dy, w, h, src.dc, sx, sy, SRCCOPY)) return;
     static AlphaBlendProc blend = NULL;
     static bool looked = false;
     if (!looked)
@@ -96,13 +133,40 @@ static bool BlendCanvases(Canvas& dst, int dx, int dy, int w, int h,
             blend = reinterpret_cast<AlphaBlendProc>(
                 reinterpret_cast<void*>(GetProcAddress(module, "AlphaBlend")));
     }
-    if (!blend) return false;
     BLENDFUNCTION bf;
     bf.BlendOp = AC_SRC_OVER;
     bf.BlendFlags = 0;
     bf.SourceConstantAlpha = alpha;
     bf.AlphaFormat = 0;
-    return blend(dst.dc, dx, dy, w, h, src.dc, sx, sy, w, h, bf) != FALSE;
+    if (blend && blend(dst.dc, dx, dy, w, h, src.dc, sx, sy, w, h, bf)) return;
+
+    GdiFlush();   // text drawn into either canvas may still be queued
+    const unsigned a = alpha, ia = 255u - a;
+    for (int y = 0; y < h; ++y)
+    {
+        const DWORD* s = src.px + (size_t)(sy + y - src.oy) * src.stride + (sx - src.ox);
+        DWORD* d = dst.px + (size_t)(dy + y - dst.oy) * dst.stride + (dx - dst.ox);
+        for (int x = 0; x < w; ++x, ++s, ++d)
+        {
+            unsigned rb = ((*s & 0x00FF00FFu) * a + (*d & 0x00FF00FFu) * ia) >> 8;
+            unsigned g  = ((*s & 0x0000FF00u) * a + (*d & 0x0000FF00u) * ia) >> 8;
+            *d = (rb & 0x00FF00FFu) | (g & 0x0000FF00u);
+        }
+    }
+}
+
+// Seeds `sheet` with what is already on `frame` inside the screen rectangle `area`
+// (whose top-left corner is the sheet's first pixel). Returns the part both cover.
+static RECT CopyBackdrop(Canvas& sheet, const Canvas& frame, const RECT& area)
+{
+    RECT vis = { frame.ox, frame.oy, frame.ox + frame.w, frame.oy + frame.h }, r;
+    if (!IntersectRect(&r, &area, &vis)) { SetRectEmpty(&r); return r; }
+    GdiFlush();
+    for (int y = r.top; y < r.bottom; ++y)
+        memcpy(sheet.px + (size_t)(y - area.top) * sheet.stride + (r.left - area.left),
+               frame.px + (size_t)(y - frame.oy) * frame.stride + (r.left - frame.ox),
+               (size_t)(r.right - r.left) * sizeof(DWORD));
+    return r;
 }
 
 static COLORREF Mix(COLORREF a, COLORREF b, double t)   // t = 0 -> a, 1 -> b
@@ -180,7 +244,7 @@ static bool ClipBox(const Canvas& cv, int& x0, int& y0, int& x1, int& y1)
 
 static inline DWORD* PixelAt(const Canvas& cv, int x, int y)
 {
-    return cv.px + (size_t)(y - cv.oy) * cv.w + (x - cv.ox);
+    return cv.px + (ptrdiff_t)(y - cv.oy) * cv.stride + (x - cv.ox);
 }
 
 static inline float SdRoundRect(float px, float py, const RECT& r, float rad)
@@ -406,7 +470,7 @@ static const ShadowMask& GetShadowMask(int w, int h, float rad, float blur, int 
     if (it != g_shadowMasks.end()) return it->second;
     if (g_shadowMasks.size() >= 24) g_shadowMasks.clear();   // sheets resize with the window
 
-    ShadowMask m;
+    ShadowMask& m = g_shadowMasks[key];   // built in place: a sheet's mask is ~1 MB
     const int b = (int)std::ceil(blur);
     m.b = b;
     m.w = w + 2 * b;
@@ -436,7 +500,7 @@ static const ShadowMask& GetShadowMask(int w, int h, float rad, float blur, int 
             row[x] = (unsigned char)(t * t * 255.0f + 0.5f);
         }
     }
-    return g_shadowMasks.insert(std::make_pair(key, m)).first->second;
+    return m;
 }
 
 static void DropShadow(Canvas& cv, const RECT& r, float rad, float blur, int offsetY, int opacity)
@@ -800,7 +864,7 @@ static void DrawBackdrop(Canvas& cv, const Bitmap32& tiny, const RECT& r, COLORR
     const int lx0 = x0 - r.left, lx1 = x1 - r.left, ly0 = y0 - r.top, ly1 = y1 - r.top;
     if ((long long)rw * rh > 1500000LL)       // unusually large: don't cache, just render what's visible
     {
-        RenderBackdropRows(tiny, rw, rh, fadeTo, lx0, lx1, ly0, ly1, PixelAt(cv, x0, y0), (size_t)cv.w);
+        RenderBackdropRows(tiny, rw, rh, fadeTo, lx0, lx1, ly0, ly1, PixelAt(cv, x0, y0), (size_t)cv.stride);
         return;
     }
     BackdropCache& c = g_backdropCache;

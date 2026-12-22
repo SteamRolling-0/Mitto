@@ -95,7 +95,10 @@ static void ApplyTheme()
 
 static void UpdateWindowIcon()
 {
-    if (!g_hMain) return;
+    // The logo only depends on the accent; most settings changes leave it alone.
+    static COLORREF drawn = 0xFFFFFFFF;
+    if (!g_hMain || drawn == A) return;
+    drawn = A;
     HICON big = CreateLogoIcon(GetSystemMetrics(SM_CXICON));
     HICON sm = CreateLogoIcon(GetSystemMetrics(SM_CXSMICON));
     HICON oldBig = (HICON)SendMessageW(g_hMain, WM_SETICON, ICON_BIG, (LPARAM)big);
@@ -114,6 +117,7 @@ static void Repaint()
 
 static void RepaintRect(const RECT& r)
 {
+    if (IsRectEmpty(&r)) return;   // a region with no hover/press visuals (see kNoVisual)
     RECT x = r;
     InflateRect(&x, S(14), S(14));
     InvalidateRect(g_hMain, &x, FALSE);
@@ -272,6 +276,11 @@ static void SyncPanel()
 // Hot regions (immediate-mode hit testing)
 // ===========================================================================
 
+// Pass as `vis` for regions that look the same hovered or pressed. Without it, moving the
+// mouse through the gap between two cards repainted the entire grid, every frame of the
+// hover animation included.
+static const RECT kNoVisual = { 0, 0, 0, 0 };
+
 static void AddHot(const RECT& r, int id, int data = 0, bool hand = true, const RECT* vis = NULL)
 {
     Hot h;
@@ -298,3 +307,12 @@ static const Hot* HotAt(POINT p)
 
 static bool Hovered(int id, int data = 0) { return g_hoverId == id && g_hoverData == data; }
 static bool Pressed(int id, int data = 0) { return g_pressId == id && g_pressData == data && Hovered(id, data); }
+
+// The launcher behind a sheet stops reacting to the mouse, so don't leave whatever opened
+// the sheet frozen in its hovered look.
+static bool g_syncHover = false;   // look up what is under the mouse again after the next paint
+static void DropHover()
+{
+    g_hoverId = H_NONE;
+    g_hoverData = -1;
+}

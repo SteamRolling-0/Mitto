@@ -58,6 +58,13 @@ static void Button(Canvas& cv, const RECT& r, const std::wstring& label, int sty
     }
 }
 
+// The controls Button() draws with a hover lift (accent buttons and everything that is not
+// a Button() have no in-between hover state, so there is nothing to repaint for them).
+static bool HasHoverLift(int hotId)
+{
+    return hotId == H_CLEAR_SEARCH || hotId == H_SET_RESET || hotId == H_CONF_CANCEL || hotId == H_CONF_OK;
+}
+
 static bool BehaviourToggleValue(int index)
 {
     switch (index)

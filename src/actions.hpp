@@ -36,6 +36,10 @@ static void EnsureVisible(unsigned uid)
     int rowTop = S(8) + (i / G.cols) * G.cellH;
     int rowBottom = rowTop + G.ch + G.titleH + S(8);
     int viewH = g_rcGrid.bottom - G.view.top;
+    // ScrollTo() clamps to the scroll range. That was last set by a paint, i.e. before
+    // whatever just changed the grid (a game added, a new cover size, the panel toggled).
+    g_gridScroll.content = G.contentH;
+    g_gridScroll.view = viewH;
     if (rowTop - S(8) < g_gridScroll.target) ScrollTo(g_gridScroll, (float)(rowTop - S(8)));
     else if (rowBottom > g_gridScroll.target + viewH) ScrollTo(g_gridScroll, (float)(rowBottom - viewH + S(16)));
 }
@@ -145,7 +149,8 @@ static void OnGameExited(unsigned uid)
     if (g_minimizedForGame && g_running.empty())
     {
         g_minimizedForGame = false;
-        ShowWindow(g_hMain, SW_RESTORE);
+        // Already brought back by hand: SW_RESTORE would un-maximise it.
+        if (IsIconic(g_hMain)) ShowWindow(g_hMain, SW_RESTORE);
         SetForegroundWindow(g_hMain);
     }
     Repaint();
@@ -222,7 +227,7 @@ static void DoRemove(unsigned uid)
     PurgeIcons(g_games[i]);
     g_games.erase(g_games.begin() + i);
     SaveGames();
-    if (g_selUid == uid) g_selUid = 0;
+    if (g_selUid == uid) { g_selUid = 0; g_panelScroll.pos = g_panelScroll.target = 0; }
     RebuildView();
     if (vi >= 0 && !g_view.empty()) g_selUid = g_games[g_view[std::min(vi, (int)g_view.size() - 1)]].uid;
     ShowToast(L"Removed " + name);
@@ -233,6 +238,7 @@ static void RemoveGame(unsigned uid)
     if (!GameByUid(uid)) return;
     if (g_set.confirmRemove)
     {
+        DropHover();
         g_confirmUid = uid;
         g_overlay = OV_CONFIRM;
         g_overlayProgress = 0.0f;
@@ -319,6 +325,7 @@ static void ShowSortMenu(const RECT& anchor)
 
 static void OpenSettings()
 {
+    DropHover();
     g_overlay = OV_SETTINGS;
     g_overlayProgress = 0.0f;
     g_overlayStartTick = GetTickCount();
@@ -332,24 +339,30 @@ static void CloseOverlay()
 {
     g_overlay = OV_NONE;
     g_confirmUid = 0;
+    g_syncHover = true;
     UpdateSearchVisibility();
     Repaint();
 }
 
-static void SettingsChanged(bool coversToo)
+// Which cached covers a settings change makes stale. Covers are cached per size, so a new
+// cover size needs nothing; images are only re-decoded when the card colour behind them changes.
+enum StaleCovers { COVERS_KEEP, COVERS_GENERATED, COVERS_ALL };
+static void SettingsChanged(StaleCovers stale)
 {
     ApplyTheme();
-    if (coversToo) ClearCovers();
+    if (stale == COVERS_ALL) ClearCovers();
+    else if (stale == COVERS_GENERATED) ClearAutoCovers();
     SaveSettings();
     UpdateWindowIcon();
     if (g_hSearch) InvalidateRect(g_hSearch, NULL, TRUE);
     Repaint();
 }
 
+// While the hue is being dragged. The taskbar icon and the generated covers follow in
+// FinishHueDrag(); rebuilding the icon for every mouse move made the slider lag.
 static void PreviewCustomAccent()
 {
     ApplyTheme();
-    UpdateWindowIcon();
     if (g_hSearch) InvalidateRect(g_hSearch, NULL, TRUE);
     Repaint();
 }
@@ -359,9 +372,16 @@ static void SetCustomHueAtX(int x)
     if (width <= 1) return;
     int offset = ClampI(x - g_accentSlider.left, 0, width - 1);
     double hue = 360.0 * (double)offset / (double)width;
-    g_set.customAccent = (int)ToDw(HueColor(hue));
+    int color = (int)ToDw(HueColor(hue));
+    if (g_set.accent == ACCENT_COUNT && g_set.customAccent == color) return;
+    g_set.customAccent = color;
     g_set.accent = ACCENT_COUNT;
     PreviewCustomAccent();
+}
+static void FinishHueDrag()
+{
+    g_accentDrag = false;
+    SettingsChanged(COVERS_GENERATED);
 }
 
 static void ToggleFullscreen()
@@ -433,7 +453,7 @@ static void OnClick(int id, int data, POINT pt)
         break;
     }
     case H_SIZE:
-        if (g_set.coverSize != data) { g_set.coverSize = data; SettingsChanged(true); EnsureVisible(g_selUid); }
+        if (g_set.coverSize != data) { g_set.coverSize = data; SettingsChanged(COVERS_KEEP); EnsureVisible(g_selUid); }
         break;
     case H_CARD: Select((unsigned)data); break;
     case H_CARD_PLAY: Select((unsigned)data); LaunchGame((unsigned)data); break;
@@ -461,12 +481,12 @@ static void OnClick(int id, int data, POINT pt)
     case H_SET_PANEL:
         g_set.panelMode = data;
         if (data != PANEL_HIDDEN) g_set.panelPrev = data;
-        SettingsChanged(false);
+        SettingsChanged(COVERS_KEEP);
         Relayout();
         break;
     case H_OV_BG: if (g_overlay == OV_SETTINGS || g_overlay == OV_CONFIRM) CloseOverlay(); break;
     case H_OV_CLOSE: case H_SET_DONE: CloseOverlay(); break;
-    case H_SET_ACCENT: g_set.accent = data; SettingsChanged(true); break;
+    case H_SET_ACCENT: g_set.accent = data; SettingsChanged(COVERS_GENERATED); break;
     case H_SET_HUE:
     {
         int width = g_accentSlider.right - g_accentSlider.left;
@@ -475,24 +495,24 @@ static void OnClick(int id, int data, POINT pt)
             double hue = 360.0 * (double)ClampI(pt.x - g_accentSlider.left, 0, width) / width;
             g_set.customAccent = (int)ToDw(HueColor(hue));
             g_set.accent = ACCENT_COUNT;
-            PreviewCustomAccent();
+            FinishHueDrag();
         }
         break;
     }
     case H_SET_THEME:
         if (g_set.theme != data) {
-            g_set.theme = data; SettingsChanged(true);
+            g_set.theme = data; SettingsChanged(COVERS_ALL);
             g_themeFade = 150; SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
         }
         break;
-    case H_SET_SIZE: g_set.coverSize = data; SettingsChanged(true); break;
+    case H_SET_SIZE: g_set.coverSize = data; SettingsChanged(COVERS_KEEP); break;
     case H_SET_TOGGLE:
         if (data < 0 || data >= 4) break;
         if (g_togglePosition[data] < 0.0f)
             g_togglePosition[data] = BehaviourToggleValue(data) ? 1.0f : 0.0f;
         SetBehaviourToggleValue(data, !BehaviourToggleValue(data));
         SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
-        SettingsChanged(false);
+        SettingsChanged(COVERS_KEEP);
         break;
     case H_SET_RESET:
     {
@@ -506,7 +526,7 @@ static void OnClick(int id, int data, POINT pt)
         d.filter = g_set.filter;
         g_set = d;
         SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
-        SettingsChanged(true);
+        SettingsChanged(COVERS_ALL);
         RebuildView();
         break;
     }

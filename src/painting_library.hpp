@@ -1,7 +1,7 @@
 // Painting: library grid
 // ===========================================================================
 
-static void PaintCard(Canvas& cv, const GridGeom& G, const RECT& cover, const Game& g, const RECT& clip)
+static void PaintCard(Canvas& cv, const GridGeom& G, const RECT& cover, const Game& g, const RECT& clip, const RECT& vis)
 {
     bool sel = g.uid == g_selUid;
     int uid = (int)g.uid;
@@ -47,13 +47,13 @@ static void PaintCard(Canvas& cv, const GridGeom& G, const RECT& cover, const Ga
             FillCircle(cv, (pb.left + pb.right) * 0.5f, (pb.top + pb.bottom) * 0.5f, d * 0.5f,
                        ph ? Mix(A, C_WHITE, 0.15) : A);
             GlyphPlay(cv, pb.left + d * 0.40f, (pb.top + pb.bottom) * 0.5f, d * 0.36f, A_INK);
-            AddHotClipped(pb, clip, H_CARD_PLAY, uid, true, &cover);
+            AddHotClipped(pb, clip, H_CARD_PLAY, uid, true, &vis);
         }
         bool fh = Hovered(H_CARD_FAV, uid);
         FillCircle(cv, (favR.left + favR.right) * 0.5f, (favR.top + favR.bottom) * 0.5f, S(14), C_BLACK, fh ? 200 : 140);
         GlyphStar(cv, (favR.left + favR.right) * 0.5f, (favR.top + favR.bottom) * 0.5f + Sf(0.5f), Sf(8),
                   g.favorite ? C_GOLD : (fh ? C_WHITE : Mix(C_WHITE, C_BLACK, 0.3)));
-        AddHotClipped(favR, clip, H_CARD_FAV, uid, true, &cover);
+        AddHotClipped(favR, clip, H_CARD_FAV, uid, true, &vis);
     }
     else if (g.favorite)
     {
@@ -155,7 +155,7 @@ static void PaintGrid(Canvas& cv)
     float maxS = (float)std::max(0, g_gridScroll.content - g_gridScroll.view);
     if (g_gridScroll.target > maxS) g_gridScroll.target = maxS;
     if (g_gridScroll.pos > maxS) g_gridScroll.pos = maxS;
-    AddHot(clip, H_GRID_BG, 0, false);
+    AddHot(clip, H_GRID_BG, 0, false, &kNoVisual);
 
     if (g_view.empty())
     {
@@ -195,14 +195,21 @@ static void PaintGrid(Canvas& cv)
     }
 
     cv.PushClip(clip);
-    for (int i = 0; i < (int)g_view.size(); ++i)
+    // Start at the row above the first visible one (its shadow can reach into view).
+    const int first = std::max(0, (int)g_gridScroll.pos / G.cellH - 1) * G.cols;
+    for (int i = first; i < (int)g_view.size(); ++i)
     {
         RECT cover = CardCoverRect(G, i, g_gridScroll.pos);
         RECT cell = { cover.left - S(8), cover.top - S(8), cover.right + S(8), cover.bottom + G.titleH + S(4) };
-        if (cell.bottom < clip.top || cell.top > clip.bottom) continue;
+        if (cell.top > clip.bottom) break;
+        if (cell.bottom + S(20) < clip.top) continue;
         const Game& g = g_games[g_view[i]];
         RECT hit = { cover.left, cover.top, cover.right, cover.bottom + G.titleH };
-        AddHotClipped(hit, clip, H_CARD, (int)g.uid, true, &cell);
+        // What a hover change can touch: the cell, plus the raised card's deeper shadow,
+        // which reaches further down than the cell when titles are hidden.
+        RECT vis = cell;
+        vis.bottom = std::max(vis.bottom, cover.bottom + (LONG)S(10));
+        AddHotClipped(hit, clip, H_CARD, (int)g.uid, true, &vis);
 
         // A hover change only dirties one card, but the whole scene is walked on every
         // paint. Cards that cannot touch the dirty rectangle are skipped entirely: no
@@ -218,7 +225,7 @@ static void PaintGrid(Canvas& cv)
             RECT touch;
             if (!IntersectRect(&touch, &reach, &cv.clip)) continue;
         }
-        PaintCard(cv, G, cover, g, clip);
+        PaintCard(cv, G, cover, g, clip, vis);
     }
     cv.PopClip();
 
@@ -270,6 +277,21 @@ static void SectionLabel(Canvas& cv, int x, int y, int x1, const wchar_t* text)
     Text(cv, text, r, g_fTiny, T.faint, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 }
 
+// Word-wrapping the notes just to measure them is the slowest text call in the panel, and
+// the answer only changes with the text, its font or the panel width.
+struct TextHeightCache { HFONT font; int width, height; std::wstring text; };
+static int CachedTextHeight(TextHeightCache& c, HDC dc, HFONT f, const std::wstring& t, int width, UINT fmt)
+{
+    if (c.font != f || c.width != width || c.text != t)
+    {
+        c.height = TextHeight(dc, f, t, width, fmt);
+        c.font = f;
+        c.width = width;
+        c.text = t;
+    }
+    return c.height;
+}
+
 static int PaintGamePanel(Canvas& cv, const Game& g, int top, const RECT& clip)
 {
     int x0 = g_rcPanel.left + S(24), x1 = g_rcPanel.right - S(24), y = top;
@@ -296,7 +318,8 @@ static int PaintGamePanel(Canvas& cv, const Game& g, int top, const RECT& clip)
     AddHotClipped(cover, clip, H_P_COVER);
     y = cover.bottom + S(20);
 
-    int nh = std::min(S(64), TextHeight(cv.dc, g_fH1, g.name, x1 - x0, DT_CENTER | DT_WORDBREAK));
+    static TextHeightCache nameH, notesH;
+    int nh = std::min(S(64), CachedTextHeight(nameH, cv.dc, g_fH1, g.name, x1 - x0, DT_CENTER | DT_WORDBREAK));
     RECT nr = { x0, y, x1, y + nh };
     Text(cv, g.name, nr, g_fH1, T.text, DT_CENTER | DT_WORDBREAK | DT_END_ELLIPSIS);
     y += nh + S(4);
@@ -384,7 +407,7 @@ static int PaintGamePanel(Canvas& cv, const Game& g, int top, const RECT& clip)
     y += S(22);
     std::wstring notes = g.notes.empty() ? L"No notes have been added. Edit this game to include helpful details, controls or mod information."
                                          : NormalizeNewlines(g.notes, true);
-    int th = TextHeight(cv.dc, g_fSmall, notes, x1 - x0 - S(28), DT_WORDBREAK | DT_EDITCONTROL);
+    int th = CachedTextHeight(notesH, cv.dc, g_fSmall, notes, x1 - x0 - S(28), DT_WORDBREAK | DT_EDITCONTROL);
     RECT nb = { x0, y, x1, y + th + S(28) };
     FillRoundRect(cv, nb, Sf(12), T.card);
     RECT nt = { nb.left + S(14), nb.top + S(14), nb.right - S(14), nb.bottom - S(14) };
@@ -420,7 +443,8 @@ static int PaintOverviewPanel(Canvas& cv, int top, const RECT& clip)
     y += S(24);
     std::vector<int> recent;
     for (int i = 0; i < (int)g_games.size(); ++i) if (g_games[i].lastPlayed > 0) recent.push_back(i);
-    std::sort(recent.begin(), recent.end(), [](int a, int b) { return g_games[a].lastPlayed > g_games[b].lastPlayed; });
+    std::partial_sort(recent.begin(), recent.begin() + std::min<size_t>(5, recent.size()), recent.end(),
+                      [](int a, int b) { return g_games[a].lastPlayed > g_games[b].lastPlayed; });
     if (recent.empty())
     {
         RECT r = { x0, y, x1, y + S(20) };

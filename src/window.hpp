@@ -55,6 +55,16 @@ static void ClearHover()
     SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
 }
 
+// Scrolling moves the content under a stationary mouse; without this the old card kept its
+// hover highlight until the mouse moved.
+static void SyncHoverToCursor()
+{
+    POINT p;
+    if (g_drag || g_accentDrag || g_editDlg || GetCapture() || !GetCursorPos(&p) || WindowFromPoint(p) != g_hMain) return;
+    ScreenToClient(g_hMain, &p);
+    UpdateHover(p);
+}
+
 static void MoveSelection(int delta)
 {
     if (g_view.empty()) return;
@@ -272,6 +282,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     {
         PAINTSTRUCT ps;
         HDC hdc = BeginPaint(h, &ps);
+        RefreshLaunchCache();
         ++g_coverClock;   // covers requested from here on are protected from eviction this frame
         BeginCoverBudget();
         g_coverPending = false;
@@ -281,6 +292,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         }
         EndPaint(h, &ps);
         if (g_coverPending) SetTimer(h, TIMER_COVERS, 16, NULL);   // finish deferred covers next frame
+        if (g_syncHover) { g_syncHover = false; SyncHoverToCursor(); }
         return 0;
     }
 
@@ -330,12 +342,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         SetCaptionHover(0);
         if (g_editDlg)
         {
-            int hv = DlgButtonAt(g_editDlg, POINT{ p.x - g_editDlg->x, p.y - g_editDlg->y });
-            if (hv != g_editDlg->hover)
-            {
-                g_editDlg->hover = hv;
-                Repaint();
-            }
+            DlgSetHover(g_editDlg, DlgButtonAt(g_editDlg, POINT{ p.x - g_editDlg->x, p.y - g_editDlg->y }));
             TRACKMOUSEEVENT track = { sizeof(track), TME_LEAVE, h, 0 };
             TrackMouseEvent(&track);
             return 0;
@@ -360,7 +367,23 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_MOUSELEAVE:
+        if (g_editDlg) DlgSetHover(g_editDlg, 0);
         if (!g_drag) ClearHover();
+        return 0;
+
+    case WM_CAPTURECHANGED:
+        // Capture taken away mid-drag or mid-click (Alt+Tab, a system dialog): the button-up
+        // will never arrive, so end the gesture here. A normal release has already cleared these.
+        if ((HWND)lp == h) return 0;
+        if (g_accentDrag) FinishHueDrag();
+        if (g_editDlg && g_editDlg->press) { InvalidateDlgItem(g_editDlg, g_editDlg->press); g_editDlg->press = 0; }
+        if (g_drag || g_pressId != H_NONE)
+        {
+            g_drag = 0;
+            g_pressId = H_NONE;
+            g_pressData = -1;
+            Repaint();
+        }
         return 0;
 
     case WM_LBUTTONDOWN:
@@ -371,7 +394,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             EditDlgState* st = g_editDlg;
             POINT local = { p.x - st->x, p.y - st->y };
             st->press = DlgButtonAt(st, local);
-            if (st->press) { SetCapture(h); Repaint(); }
+            if (st->press) { SetCapture(h); InvalidateDlgItem(st, st->press); }
             for (size_t i = 0; i < st->fields.size(); ++i)
                 if (PtInRect(&st->fields[i].box, local)) { SetFocus(st->fields[i].edit); break; }
             return 0;
@@ -411,19 +434,14 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             int id = st->press;
             st->press = 0;
             if (GetCapture() == h) ReleaseCapture();
+            InvalidateDlgItem(st, id);
             POINT local = { p.x - st->x, p.y - st->y };
-            if (DlgButtonAt(st, local) == id)
-            {
-                bool hasCustom = !st->pendingCover.empty();
-                int kind = COVER_AUTO;
-                FindCoverSource(st->preview, kind);
-                if (id != DB_COVER_AUTO || hasCustom || kind == COVER_CUSTOM)
-                    DlgCommand(h, st, id);
-            }
-            Repaint();
+            if (DlgButtonAt(st, local) == id &&
+                (id != DB_COVER_AUTO || !st->pendingCover.empty() || st->coverKind == COVER_CUSTOM))
+                DlgCommand(h, st, id);   // may close the dialog: st is gone after this
             return 0;
         }
-        if (g_accentDrag) { g_accentDrag = false; ReleaseCapture(); ClearCovers(); SaveSettings(); Repaint(); return 0; }
+        if (g_accentDrag) { FinishHueDrag(); ReleaseCapture(); return 0; }
         if (g_drag) { g_drag = 0; ReleaseCapture(); Repaint(); return 0; }
         int id = g_pressId, data = g_pressData;
         g_pressId = H_NONE;
@@ -518,17 +536,21 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         {
             if (HIWORD(wp) == EN_SETFOCUS || HIWORD(wp) == EN_KILLFOCUS)
             {
-                Repaint();
+                for (size_t i = 0; i < g_editDlg->fields.size(); ++i)
+                    if (g_editDlg->fields[i].edit == (HWND)lp) InvalidateDlgRect(g_editDlg, g_editDlg->fields[i].box);
                 return 0;
             }
             if (HIWORD(wp) == EN_CHANGE)
             {
                 if (id == ID_EXE || id == ID_DIR) g_editDlg->missingConfirmed = false;
-                if (!g_editDlg->error.empty() && id == ID_EXE) g_editDlg->error.clear();
+                if (!g_editDlg->error.empty())
+                {
+                    if (id == ID_EXE) g_editDlg->error.clear();
+                    InvalidateDlgRect(g_editDlg, g_editDlg->footer);   // message text or colour
+                }
                 if (id == ID_NAME || id == ID_EXE || id == ID_GENRE || id == ID_DEV)
                     SetTimer(h, 5, 350, NULL);
-                Repaint();
-                return 0;
+                return 0;   // the EDIT control repaints itself
             }
             if (id == IDOK) { DlgCommand(h, g_editDlg, DB_SAVE); return 0; }
             if (id == IDCANCEL) { CloseEditOverlay(false); return 0; }
@@ -592,18 +614,25 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 Scroller& s = *ss[i];
                 float d = s.target - s.pos;
                 if (std::fabs(d) < 0.6f) { if (s.pos != s.target) { s.pos = s.target; InvalidateRect(h, i ? &g_rcPanel : &g_rcGrid, FALSE); } continue; }
+                const int before = (int)s.pos;
                 s.pos += d * 0.28f;
                 moving = true;
-                InvalidateRect(h, i ? &g_rcPanel : &g_rcGrid, FALSE);
+                if ((int)s.pos != before) InvalidateRect(h, i ? &g_rcPanel : &g_rcGrid, FALSE);
             }
-            if (!moving) KillTimer(h, TIMER_SCROLL);
+            if (!moving)
+            {
+                KillTimer(h, TIMER_SCROLL);
+                UpdateWindow(h);   // registers the hot regions where they ended up
+                SyncHoverToCursor();
+            }
         }
         else if (wp == TIMER_CLOCK) Repaint();
         else if (wp == 5 && g_editDlg)
         {
             KillTimer(h, 5);
             DlgSyncPreview(g_editDlg);
-            Repaint();
+            RECT dirty;
+            if (OverlayDirtyRect(dirty)) InvalidateRect(h, &dirty, FALSE);
         }
         else if (wp == TIMER_ANIM) {
             // Each tick used to end in Repaint(), i.e. a full-window invalidate, even for
@@ -629,7 +658,6 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 float t = (float)(GetTickCount() - g_overlayStartTick) / 190.0f;
                 if (t > 1.0f) t = 1.0f;
                 g_overlayProgress = t;
-                if (g_editDlg) PositionEditOverlay();
                 if (t >= 1.0f && g_editDlg && g_editDlg->animating) {
                     // Reveal editable controls only after the sheet is fully
                     // opaque, preventing the controls from floating above a
@@ -660,7 +688,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             {
                 RECT dirty;
                 if (sheet && OverlayDirtyRect(dirty)) InvalidateRect(h, &dirty, FALSE);
-                if (hoverAnim)
+                if (hoverAnim && HasHoverLift(g_buttonAnimId))
                     for (size_t i = 0; i < g_hots.size(); ++i)
                         if (g_hots[i].id == g_buttonAnimId && g_hots[i].data == g_buttonAnimData)
                             RepaintRect(g_hots[i].vis);
@@ -726,7 +754,15 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 
     case WM_ACTIVATE:
         if (LOWORD(wp) != WA_INACTIVE) InvalidateLaunchCache(g_games);   // files may have moved while we were in the background
-        if (!g_editDlg && LOWORD(wp) != WA_INACTIVE && GetFocus() != g_hSearch) SetFocus(h);
+        if (g_editDlg)
+        {
+            // Come back to the field that was being edited; otherwise no control has the
+            // focus and typing does nothing after Alt+Tab or a Browse dialog.
+            HWND f = GetFocus();
+            if (LOWORD(wp) == WA_INACTIVE) { if (f && f != g_hSearch && IsChild(h, f)) g_editDlg->lastFocus = f; }
+            else if (!g_editDlg->animating) SetFocus(g_editDlg->lastFocus ? g_editDlg->lastFocus : g_editDlg->hName);
+        }
+        else if (LOWORD(wp) != WA_INACTIVE && GetFocus() != g_hSearch) SetFocus(h);
         Repaint();
         return 0;
 
@@ -748,7 +784,8 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         g_set.winY = wp2.rcNormalPosition.top;
         g_set.winW = wp2.rcNormalPosition.right - wp2.rcNormalPosition.left;
         g_set.winH = wp2.rcNormalPosition.bottom - wp2.rcNormalPosition.top;
-        g_set.winMax = wp2.showCmd == SW_SHOWMAXIMIZED;
+        g_set.winMax = wp2.showCmd == SW_SHOWMAXIMIZED ||
+                       (wp2.showCmd == SW_SHOWMINIMIZED && (wp2.flags & WPF_RESTORETOMAXIMIZED));
         SaveSettings();
         PostQuitMessage(0);
         return 0;

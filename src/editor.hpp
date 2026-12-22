@@ -25,8 +25,9 @@ struct EditDlgState
     int x, y;
     Game  preview;           // copy used to render the live cover preview
     bool  isNew, ok, done, missingConfirmed, compact, animating;
-    int   width, height, hover, press, animX, animY, animStartY;
-    DWORD animStartTick;
+    int   width, height, hover, press;
+    int   coverKind;         // CoverKind of `preview`; see DlgFindCover()
+    HWND  lastFocus;         // field to return to when the window is re-activated
     HWND  hName, hExe, hArgs, hDir, hGenre, hDev, hNotes;
     std::vector<DlgField> fields;
     std::vector<DlgBtn> buttons;
@@ -36,7 +37,7 @@ struct EditDlgState
     std::wstring error;
 
     EditDlgState() : game(&working), originalUid(0), x(0), y(0), isNew(false), ok(false), done(false), missingConfirmed(false), compact(false), animating(false),
-                     width(0), height(0), hover(0), press(0), animX(0), animY(0), animStartY(0), animStartTick(0),
+                     width(0), height(0), hover(0), press(0), coverKind(COVER_AUTO), lastFocus(NULL),
                      hName(NULL), hExe(NULL), hArgs(NULL), hDir(NULL), hGenre(NULL),
                      hDev(NULL), hNotes(NULL), coverCleared(false)
     {
@@ -163,8 +164,7 @@ static void PaintEditDlg(HWND h, EditDlgState* st, Canvas& cv)
     Text(cv, st->isNew ? L"Add a game" : L"Edit game", t, g_fH1, T.text, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
     // cover preview
-    int kind = COVER_AUTO;
-    FindCoverSource(st->preview, kind);
+    const int kind = st->coverKind;
     const CoverEntry& ce = GetCover(st->preview, st->coverRc.right - st->coverRc.left, st->coverRc.bottom - st->coverRc.top);
     DropShadow(cv, st->coverRc, Sf(12), Sf(18), S(8), 150);
     DrawBitmap(cv, ce.img, st->coverRc.left, st->coverRc.top, Sf(12));
@@ -206,7 +206,12 @@ static void PaintEditDlg(HWND h, EditDlgState* st, Canvas& cv)
             Text(cv, f.helper, f.helperRc, g_fSmall, T.faint, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
 
-    FillSolid(cv, st->footer, Mix(T.card, C_BLACK, 0.18));
+    // Fill the footer through the sheet's own shape so that it keeps the rounded bottom
+    // corners and the outline.
+    cv.PushClip(st->footer);
+    FillRoundRect(cv, all, Sf(18), Mix(T.card, C_BLACK, 0.18));
+    StrokeRoundRect(cv, all, Sf(18), 1.0f, T.line);
+    cv.PopClip();
     HLine(cv, st->footer.left, st->footer.right, st->footer.top, T.line);
     if (!st->error.empty())
     {
@@ -243,6 +248,33 @@ static void PaintEditDlg(HWND h, EditDlgState* st, Canvas& cv)
     (void)h;
 }
 
+// Looking for a cover probes up to 36 file names, so do it when the preview changes rather
+// than on every paint.
+static void DlgFindCover(EditDlgState* st) { FindCoverSource(st->preview, st->coverKind); }
+
+// Repaint one part of the dialog (r is in dialog coordinates) instead of the whole window.
+static void InvalidateDlgRect(const EditDlgState* st, RECT r)
+{
+    OffsetRect(&r, st->x, st->y);
+    InflateRect(&r, S(5), S(5));   // focus halo
+    InvalidateRect(g_hMain, &r, FALSE);
+}
+
+static void InvalidateDlgItem(const EditDlgState* st, int id)
+{
+    if (id == DB_COVER_IMG) InvalidateDlgRect(st, st->coverRc);
+    for (size_t i = 0; i < st->buttons.size(); ++i)
+        if (st->buttons[i].id == id) InvalidateDlgRect(st, st->buttons[i].r);
+}
+
+static void DlgSetHover(EditDlgState* st, int id)
+{
+    if (id == st->hover) return;
+    InvalidateDlgItem(st, st->hover);
+    InvalidateDlgItem(st, id);
+    st->hover = id;
+}
+
 static int DlgButtonAt(EditDlgState* st, POINT p)
 {
     if (PtInRect(&st->coverRc, p)) return DB_COVER_IMG;
@@ -263,6 +295,7 @@ static void DlgSetCover(HWND h, EditDlgState* st, const std::wstring& path)
     st->pendingCover = path;
     st->coverCleared = false;
     st->preview.cover = path;
+    DlgFindCover(st);
     st->error.clear();
     PurgeCovers(st->preview.uid);
     InvalidateRect(h, NULL, FALSE);
@@ -325,12 +358,13 @@ static bool BrowseForFolder(HWND owner, std::wstring& path)
 static void DlgSyncPreview(EditDlgState* st)
 {
     std::wstring name = Trim(GetText(st->hName)), exe = CleanPath(GetText(st->hExe));
+    PurgeIcons(st->preview);   // keyed on the name and path, so before they change
     st->preview.name = name.empty() ? StemOf(exe) : name;
     st->preview.exe = exe;
     st->preview.genre = Trim(GetText(st->hGenre));
     st->preview.developer = Trim(GetText(st->hDev));
     PurgeCovers(st->preview.uid);
-    PurgeIcons(st->preview);
+    DlgFindCover(st);
 }
 
 static bool AcceptEditDlg(HWND h, EditDlgState* st)
@@ -417,6 +451,7 @@ static void DlgCommand(HWND h, EditDlgState* st, int id)
         st->pendingCover.clear();
         st->coverCleared = true;
         st->preview.cover.clear();
+        DlgFindCover(st);
         PurgeCovers(st->preview.uid);
         InvalidateRect(h, NULL, FALSE);
         break;
@@ -470,59 +505,30 @@ static void PaintEditOverlay(Canvas& cv)
     EditDlgState* st = g_editDlg;
     RECT all = { cv.ox, cv.oy, cv.ox + cv.w, cv.oy + cv.h };
     Shade(cv, all, C_BLACK, 118);
+    // Fully opaque once the entrance animation is over: draw straight onto the frame, where
+    // everything outside the dirty rectangle is clipped away. (Rendering the complete sheet
+    // off-screen for every hover and keystroke cost more than the rest of the window.)
+    if (g_overlayProgress >= 1.0f)
+    {
+        cv.Shift(st->x, st->y);
+        PaintEditDlg(g_hMain, st, cv);
+        cv.Shift(-st->x, -st->y);
+        return;
+    }
     const int margin = S(56);
     RECT local = { -margin, -margin, st->width + margin, st->height + margin };
-    Canvas sheet(NULL, local, st->x - margin, st->y - margin);
+    Canvas sheet(NULL, local, 0, 0);
     if (!sheet.px || !cv.px) return;
     // Seed the off-screen sheet with the already-dimmed launcher pixels so
     // rounded corners and the shadow blend cleanly into the real backdrop.
-    RECT sheetScreen = { st->x - margin, st->y - margin,
-                         st->x + st->width + margin, st->y + st->height + margin };
-    RECT overlap = {
-        std::max<LONG>(sheetScreen.left, (LONG)cv.ox),
-        std::max<LONG>(sheetScreen.top, (LONG)cv.oy),
-        std::min<LONG>(sheetScreen.right, (LONG)cv.ox + (LONG)cv.w),
-        std::min<LONG>(sheetScreen.bottom, (LONG)cv.oy + (LONG)cv.h)
-    };
-    if (overlap.right > overlap.left && overlap.bottom > overlap.top)
-    {
-        for (int y = overlap.top; y < overlap.bottom; ++y)
-        {
-            DWORD* dst = sheet.px + (size_t)(y - sheetScreen.top) * sheet.w + (overlap.left - sheetScreen.left);
-            DWORD* src = cv.px + (size_t)(y - cv.oy) * cv.w + (overlap.left - cv.ox);
-            memcpy(dst, src, (size_t)(overlap.right - overlap.left) * sizeof(DWORD));
-        }
-    }
+    RECT screen = local;
+    OffsetRect(&screen, st->x, st->y);
+    RECT dst = CopyBackdrop(sheet, cv, screen);
     PaintEditDlg(g_hMain, st, sheet);
-    RECT dst = {
-        std::max<LONG>(sheetScreen.left, (LONG)cv.ox),
-        std::max<LONG>(sheetScreen.top, (LONG)cv.oy),
-        std::min<LONG>(sheetScreen.right, (LONG)cv.ox + (LONG)cv.w),
-        std::min<LONG>(sheetScreen.bottom, (LONG)cv.oy + (LONG)cv.h)
-    };
-    if (dst.right <= dst.left || dst.bottom <= dst.top) return;
-    float t = g_overlayProgress;
-    float inv = 1.0f - t;
+    float inv = 1.0f - g_overlayProgress;
     float ease = 1.0f - inv * inv * inv;
-    int alpha = (int)(255.0f * ease + 0.5f);
-    unsigned invAlpha = 255u - (unsigned)alpha;
-    if (!BlendCanvases(cv, dst.left, dst.top, dst.right - dst.left, dst.bottom - dst.top,
-                       sheet, dst.left - st->x, dst.top - st->y, (BYTE)alpha))
-    {
-        for (int y = dst.top; y < dst.bottom; ++y)
-        {
-            DWORD* src = sheet.px + (size_t)(y - sheetScreen.top) * sheet.w + (dst.left - sheetScreen.left);
-            DWORD* out = cv.px + (size_t)(y - cv.oy) * cv.w + (dst.left - cv.ox);
-            for (int x = dst.left; x < dst.right; ++x, ++src, ++out)
-            {
-                unsigned rb = (((*src & 0x00FF00FFu) * (unsigned)alpha) +
-                               ((*out & 0x00FF00FFu) * invAlpha)) >> 8;
-                unsigned gg = (((*src & 0x0000FF00u) * (unsigned)alpha) +
-                               ((*out & 0x0000FF00u) * invAlpha)) >> 8;
-                *out = (rb & 0x00FF00FFu) | (gg & 0x0000FF00u);
-            }
-        }
-    }
+    BlendCanvases(cv, dst.left, dst.top, dst.right - dst.left, dst.bottom - dst.top,
+                  sheet, dst.left - st->x, dst.top - st->y, (BYTE)(int)(255.0f * ease + 0.5f));
 }
 
 static void CloseEditOverlay(bool save)
@@ -562,10 +568,12 @@ static void CloseEditOverlay(bool save)
     for (size_t i = 0; i < st->fields.size(); ++i)
         if (st->fields[i].edit) DestroyWindow(st->fields[i].edit);
     PurgeCovers(st->preview.uid);
+    PurgeIcons(st->preview);
     delete st;
     g_editDlg = NULL;
     g_overlay = OV_NONE;
     g_overlayProgress = 1.0f;
+    g_syncHover = true;
     UpdateSearchVisibility();
     Repaint();
 }
@@ -599,6 +607,7 @@ static LRESULT CALLBACK EditControlSubProc(HWND h, UINT msg, WPARAM wp, LPARAM l
 static void StartEditOverlay(const Game& source, bool isNew)
 {
     if (g_editDlg) CloseEditOverlay(false);
+    DropHover();
     EditDlgState* st = new EditDlgState();
     st->working = source;
     st->game = &st->working;
@@ -606,6 +615,7 @@ static void StartEditOverlay(const Game& source, bool isNew)
     st->isNew = isNew;
     st->preview = source;
     st->preview.uid = g_nextUid++;
+    DlgFindCover(st);
     RECT work;
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
     RECT client;

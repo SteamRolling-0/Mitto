@@ -99,11 +99,6 @@ static const COLORREF C_GREEN = RGB(0x22, 0xC5, 0x5E);
 static const COLORREF C_RED   = RGB(0xF0, 0x4F, 0x4F);
 static const COLORREF C_GOLD  = RGB(0xFA, 0xC0, 0x15);
 
-static const COLORREF kTilePalette[] = {
-    RGB(0x63,0x66,0xF1), RGB(0x3B,0x82,0xF6), RGB(0x06,0xB6,0xD4), RGB(0x22,0xC5,0x5E),
-    RGB(0xEA,0xB3,0x08), RGB(0xF9,0x73,0x16), RGB(0xEF,0x44,0x44), RGB(0xEC,0x48,0x99), RGB(0x8B,0x5C,0xF6)
-};
-
 // Layout constants, in 96-DPI pixels (scaled with S()).
 static const int TITLE_H   = 52;
 static const int SIDEBAR_W = 240;    // full sidebar
@@ -312,18 +307,37 @@ static std::wstring ResolveAppPath(const std::wstring& p)
     return g_appDir + L"\\" + p;
 }
 
-// The existence check is cached for a couple of seconds: this is called for every
-// visible card and for the whole library (the "Missing files" count) on every
-// repaint, and a GetFileAttributesW per game per frame stalls on slow or network
-// drives. InvalidateLaunchCache() forces a fresh look (window activated, path edited).
+// The existence check is cached: this is called for every visible card and for the
+// whole library (the "Missing files" count) on every repaint, and a GetFileAttributesW
+// per game per frame stalls on slow or network drives. RefreshLaunchCache() keeps the
+// answers fresh; InvalidateLaunchCache() forces a new look (window activated, path edited).
 static bool CanLaunch(const Game& g)
 {
-    if (IsUri(g.exe)) return true;
-    DWORD now = GetTickCount();
-    if (g.launchState >= 0 && (DWORD)(now - g.launchTick) < 2500) return g.launchState != 0;
-    g.launchState = FileExists(g.exe) ? 1 : 0;
-    g.launchTick = now;
+    if (g.launchState < 0)
+    {
+        g.launchState = IsUri(g.exe) || FileExists(g.exe) ? 1 : 0;
+        g.launchTick = GetTickCount();
+    }
     return g.launchState != 0;
+}
+
+// Called once per paint: re-checks answers older than a couple of seconds, a few games at
+// a time. (They used to expire together, so one frame every 2.5 s hit the disk for the
+// entire library - a visible hitch while scrolling.)
+static void RefreshLaunchCache()
+{
+    static size_t cursor = 0;
+    const DWORD now = GetTickCount();
+    int checks = 32;
+    for (size_t n = g_games.size(); n > 0 && checks > 0; --n)
+    {
+        if (cursor >= g_games.size()) cursor = 0;
+        const Game& g = g_games[cursor++];
+        if (g.launchState < 0 || (DWORD)(now - g.launchTick) < 2500) continue;
+        g.launchState = -1;
+        CanLaunch(g);
+        --checks;
+    }
 }
 
 static void InvalidateLaunchCache(std::vector<Game>& games)
@@ -522,9 +536,14 @@ static int IniInt(const wchar_t* key, int def)
     return (int)GetPrivateProfileIntW(L"Launcher", key, def, g_iniPath.c_str());
 }
 
+// Every WritePrivateProfileString call rewrites the whole file, so values that are
+// already on disk are skipped (a single toggle used to rewrite it 17 times).
+static std::map<std::wstring, int> g_iniWritten;
 static void IniPut(const wchar_t* key, int v)
 {
-    WritePrivateProfileStringW(L"Launcher", key, ToWStr(v).c_str(), g_iniPath.c_str());
+    std::map<std::wstring, int>::iterator it = g_iniWritten.find(key);
+    if (it != g_iniWritten.end() && it->second == v) return;
+    if (WritePrivateProfileStringW(L"Launcher", key, ToWStr(v).c_str(), g_iniPath.c_str())) g_iniWritten[key] = v;
 }
 
 static void DefaultSettings(Settings& s)
@@ -561,6 +580,7 @@ static void LoadSettings()
 
 static void SaveSettings()
 {
+    if (!FileExists(g_iniPath)) g_iniWritten.clear();   // deleted while running: write everything again
     IniPut(L"Accent", g_set.accent);
     IniPut(L"CustomAccent", g_set.customAccent);
     IniPut(L"AppearanceMode", g_set.theme);

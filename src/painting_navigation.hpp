@@ -38,7 +38,7 @@ static void PaintTitleBar(Canvas& cv)
         int kw = 0;
         KeyChip(cv, g_rcSearch.right - S(58), g_rcSearch.top + S(7), L"Ctrl+F", kw);
     }
-    AddHot(g_rcSearch, H_SEARCHBOX, 0, false);
+    AddHot(g_rcSearch, H_SEARCHBOX, 0, false, &kNoVisual);
     }
 
     // caption buttons
@@ -92,7 +92,7 @@ static void NavIcon(Canvas& cv, int f, float cx, float cy, COLORREF c, COLORREF 
 // Hot area that also covers the tooltip bubble to its right (so it repaints).
 static RECT Tipped(const RECT& r)
 {
-    RECT v = { r.left, r.top - S(6), r.right + S(300), r.bottom + S(6) };
+    RECT v = { r.left, r.top - S(6), r.right + S(440), r.bottom + S(6) };
     return v;
 }
 
@@ -174,7 +174,8 @@ static void PaintRail(Canvas& cv)
 static void PaintTip(Canvas& cv)
 {
     if (g_tipText.empty() || g_overlay != OV_NONE) return;
-    int w = TextWidth(cv.dc, g_fSmallSemi, g_tipText) + S(24), h = S(30);
+    // Stay inside the area Tipped() repaints, or long names leave pieces of the bubble behind.
+    int w = std::min(TextWidth(cv.dc, g_fSmallSemi, g_tipText) + S(24), S(428)), h = S(30);
     int x = g_tipAnchor.right + S(12), cy = (g_tipAnchor.top + g_tipAnchor.bottom) / 2;
     RECT r = { x, cy - h / 2, x + w, cy + h / 2 };
     DropShadow(cv, r, Sf(8), Sf(12), S(4), 150);
@@ -182,7 +183,8 @@ static void PaintTip(Canvas& cv)
     StrokeRoundRect(cv, r, Sf(8), 1.0f, T.line);
     float arrow[6] = { (float)x + 1, cy - Sf(5), (float)x + 1, cy + Sf(5), (float)x - Sf(5), (float)cy };
     FillPolygon(cv, arrow, 3, Mix(T.raised, C_WHITE, 0.05));
-    Text(cv, g_tipText, r, g_fSmallSemi, T.text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    RECT tr = { r.left + S(8), r.top, r.right - S(8), r.bottom };
+    Text(cv, g_tipText, tr, g_fSmallSemi, T.text, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 }
 
 static void PaintSidebar(Canvas& cv)
@@ -252,7 +254,7 @@ static void PaintSidebar(Canvas& cv)
         if (g)
         {
             RECT card = { x0, set.top - S(22) - S(70), x1, set.top - S(22) };
-            bool ch = Hovered(H_NOWPLAYING);
+            bool ch = Hovered(H_NOWPLAYING, (int)rg.uid);
             FillRoundRect(cv, card, Sf(12), ch ? Mix(T.card, C_WHITE, 0.04) : T.card);
             StrokeRoundRect(cv, card, Sf(12), 1.0f, Mix(C_GREEN, T.card, 0.6));
             const CoverEntry& ce = GetCover(*g, S(34), S(42));
