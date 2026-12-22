@@ -323,13 +323,15 @@ static bool CanLaunch(const Game& g)
 
 // Called once per paint: re-checks answers older than a couple of seconds, a few games at
 // a time. (They used to expire together, so one frame every 2.5 s hit the disk for the
-// entire library - a visible hitch while scrolling.)
+// entire library - a visible hitch while scrolling.) Both the disk checks and the entries
+// looked at are capped, so the cost per paint doesn't grow with the library; the cursor
+// carries on from where the last paint stopped, so every game still gets its turn.
 static void RefreshLaunchCache()
 {
     static size_t cursor = 0;
     const DWORD now = GetTickCount();
     int checks = 32;
-    for (size_t n = g_games.size(); n > 0 && checks > 0; --n)
+    for (size_t n = std::min<size_t>(g_games.size(), 256); n > 0 && checks > 0; --n)
     {
         if (cursor >= g_games.size()) cursor = 0;
         const Game& g = g_games[cursor++];
