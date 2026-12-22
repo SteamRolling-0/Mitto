@@ -1139,14 +1139,59 @@ static void FillCircle(Canvas& cv, float cx, float cy, float radius, COLORREF c,
     if (!ClipBox(cv, x0, y0, x1, y1)) return;
     GdiFlush();
     DWORD dc = ToDw(c);
+    if (clip)
+    {
+        for (int y = y0; y < y1; ++y)
+            for (int x = x0; x < x1; ++x)
+            {
+                float dx = x + 0.5f - cx, dy = y + 0.5f - cy;
+                float cov = Clamp01(radius - std::sqrt(dx * dx + dy * dy) + 0.5f);
+                cov = std::min(cov, Clamp01(0.5f - SdRoundRect(x + 0.5f, y + 0.5f, *clip, clipRad)));
+                if (cov > 0) BlendDw(PixelAt(cv, x, y), dc, Strength(cov, opacity));
+            }
+        return;
+    }
+
+    // Unclipped: only a thin ring of pixels is partially covered. Rows are split into
+    // [outside | anti-aliased edge | solid core | anti-aliased edge | outside], so the
+    // sqrt-per-pixel coverage maths only runs on the edge, and the core is a plain span.
+    // The 1e-3 margins keep this exactly equivalent to evaluating every pixel.
+    const float ro = radius + 0.5f + 1e-3f, ri = radius - 0.5f - 1e-3f;
+    const float ro2 = ro * ro, ri2 = ri > 0 ? ri * ri : -1.0f;
+    const int solid = Strength(1.0f, opacity);
     for (int y = y0; y < y1; ++y)
-        for (int x = x0; x < x1; ++x)
+    {
+        float dy = y + 0.5f - cy, dy2 = dy * dy;
+        if (dy2 >= ro2) continue;
+        float oh = std::sqrt(ro2 - dy2);
+        int xa = std::max(x0, (int)std::ceil(cx - oh - 0.5f) - 1);
+        int xb = std::min(x1, (int)std::floor(cx + oh - 0.5f) + 2);
+        int sa = xb, sb = xb;                       // solid core [sa, sb), empty by default
+        if (ri2 > dy2)
         {
-            float dx = x + 0.5f - cx, dy = y + 0.5f - cy;
-            float cov = Clamp01(radius - std::sqrt(dx * dx + dy * dy) + 0.5f);
-            if (clip) cov = std::min(cov, Clamp01(0.5f - SdRoundRect(x + 0.5f, y + 0.5f, *clip, clipRad)));
-            if (cov > 0) BlendDw(PixelAt(cv, x, y), dc, Strength(cov, opacity));
+            float ih = std::sqrt(ri2 - dy2);
+            sa = std::min(xb, std::max(xa, (int)std::ceil(cx - ih - 0.5f) + 1));
+            sb = std::min(xb, std::max(sa, (int)std::floor(cx + ih - 0.5f)));
         }
+        DWORD* row = PixelAt(cv, 0, y);   // row[x] is the pixel at logical x
+        for (int x = xa; x < sa; ++x)
+        {
+            float dx = x + 0.5f - cx;
+            float cov = Clamp01(radius - std::sqrt(dx * dx + dy2) + 0.5f);
+            if (cov > 0) BlendDw(row + x, dc, Strength(cov, opacity));
+        }
+        if (sb > sa)
+        {
+            if (solid >= 256) std::fill(row + sa, row + sb, dc);
+            else if (solid > 0) for (int x = sa; x < sb; ++x) BlendDw(row + x, dc, solid);
+        }
+        for (int x = std::max(sb, sa); x < xb; ++x)
+        {
+            float dx = x + 0.5f - cx;
+            float cov = Clamp01(radius - std::sqrt(dx * dx + dy2) + 0.5f);
+            if (cov > 0) BlendDw(row + x, dc, Strength(cov, opacity));
+        }
+    }
 }
 
 static void Ring(Canvas& cv, float cx, float cy, float radius, float width, COLORREF c, int opacity = 255)
@@ -1156,14 +1201,35 @@ static void Ring(Canvas& cv, float cx, float cy, float radius, float width, COLO
     if (!ClipBox(cv, x0, y0, x1, y1)) return;
     GdiFlush();
     DWORD dc = ToDw(c);
+    // Coverage is non-zero only for radius - w/2 - 0.5 < dist < radius + w/2 + 0.5. Rows
+    // skip everything outside the outer circle and the hole inside the inner one (for a
+    // large ring that is most of the bounding box) without touching sqrt.
+    const float ro = radius + width * 0.5f + 0.5f + 1e-3f;
+    const float ri = radius - width * 0.5f - 0.5f - 1e-3f;
+    const float ro2 = ro * ro, ri2 = ri > 0 ? ri * ri : -1.0f;
     for (int y = y0; y < y1; ++y)
-        for (int x = x0; x < x1; ++x)
+    {
+        float dy = y + 0.5f - cy, dy2 = dy * dy;
+        if (dy2 >= ro2) continue;
+        float oh = std::sqrt(ro2 - dy2);
+        int xa = std::max(x0, (int)std::ceil(cx - oh - 0.5f) - 1);
+        int xb = std::min(x1, (int)std::floor(cx + oh - 0.5f) + 2);
+        int ha = xb, hb = xb;                       // hole [ha, hb) is known to be empty
+        if (ri2 > dy2)
         {
-            float dx = x + 0.5f - cx, dy = y + 0.5f - cy;
-            float d = std::fabs(std::sqrt(dx * dx + dy * dy) - radius) - width * 0.5f;
+            float ih = std::sqrt(ri2 - dy2);
+            ha = std::min(xb, std::max(xa, (int)std::ceil(cx - ih - 0.5f) + 1));
+            hb = std::min(xb, std::max(ha, (int)std::floor(cx + ih - 0.5f)));
+        }
+        for (int x = xa; x < xb; ++x)
+        {
+            if (x == ha && hb > ha) { x = hb - 1; continue; }
+            float dx = x + 0.5f - cx;
+            float d = std::fabs(std::sqrt(dx * dx + dy2) - radius) - width * 0.5f;
             float cov = Clamp01(0.5f - d);
             if (cov > 0) BlendDw(PixelAt(cv, x, y), dc, Strength(cov, opacity));
         }
+    }
 }
 
 static void Line(Canvas& cv, float ax, float ay, float bx, float by, float width, COLORREF c, int opacity = 255)
@@ -1175,13 +1241,21 @@ static void Line(Canvas& cv, float ax, float ay, float bx, float by, float width
     GdiFlush();
     DWORD dc = ToDw(c);
     float vx = bx - ax, vy = by - ay, len2 = vx * vx + vy * vy;
+    // A diagonal line's bounding box is mostly empty: compare squared distances first and
+    // only take the square root for the thin anti-aliased fringe.
+    const float out = hw + 0.5f + 1e-3f, in = hw - 0.5f - 1e-3f;
+    const float out2 = out * out, in2 = in > 0 ? in * in : -1.0f;
+    const int solid = Strength(1.0f, opacity);
     for (int y = y0; y < y1; ++y)
         for (int x = x0; x < x1; ++x)
         {
             float px = x + 0.5f - ax, py = y + 0.5f - ay;
             float t = len2 > 0 ? Clamp01((px * vx + py * vy) / len2) : 0;
             float dx = px - vx * t, dy = py - vy * t;
-            float cov = Clamp01(hw - std::sqrt(dx * dx + dy * dy) + 0.5f);
+            float d2 = dx * dx + dy * dy;
+            if (d2 >= out2) continue;
+            if (d2 <= in2) { BlendDw(PixelAt(cv, x, y), dc, solid); continue; }
+            float cov = Clamp01(hw - std::sqrt(d2) + 0.5f);
             if (cov > 0) BlendDw(PixelAt(cv, x, y), dc, Strength(cov, opacity));
         }
 }
@@ -1265,6 +1339,11 @@ static void DrawBitmap(Canvas& cv, const Bitmap32& b, int x, int y, float rad, i
     GdiFlush();
     rad = ClampRadius(r, rad);
     bool plain = dim == 0 && gray <= 0;
+    // Darkening is the same 256-entry function for every pixel; look it up instead of
+    // two integer divisions per channel per pixel.
+    unsigned char dimLut[256];
+    if (dim > 0)
+        for (int v = 0; v < 256; ++v) dimLut[v] = (unsigned char)(v * (255 - dim) / 255);
     for (int yy = y0; yy < y1; ++yy)
     {
         const DWORD* src = &b.px[(size_t)(yy - y) * b.w + (x0 - x)];
@@ -1283,7 +1362,7 @@ static void DrawBitmap(Canvas& cv, const Bitmap32& b, int x, int y, float rad, i
                     int l = (rr * 30 + gg * 59 + bb * 11) / 100;
                     rr = (int)(rr + (l - rr) * gray); gg = (int)(gg + (l - gg) * gray); bb = (int)(bb + (l - bb) * gray);
                 }
-                if (dim > 0) { rr = rr * (255 - dim) / 255; gg = gg * (255 - dim) / 255; bb = bb * (255 - dim) / 255; }
+                if (dim > 0) { rr = dimLut[ClampI(rr, 0, 255)]; gg = dimLut[ClampI(gg, 0, 255)]; bb = dimLut[ClampI(bb, 0, 255)]; }
                 s = (DWORD)((rr << 16) | (gg << 8) | bb);
             }
             float px = xx + 0.5f;
@@ -1295,46 +1374,40 @@ static void DrawBitmap(Canvas& cv, const Bitmap32& b, int x, int y, float rad, i
     }
 }
 
-// Blurry, darkened backdrop from a tiny bitmap, fading into `fadeTo` at the bottom.
-static void DrawBackdrop(Canvas& cv, const Bitmap32& tiny, const RECT& r, COLORREF fadeTo)
+// Renders local pixels [lx0,lx1) x [ly0,ly1) of a rw x rh backdrop into dst (dst[0] is the
+// pixel at (lx0, ly0); `stride` is in DWORDs). Pure function of its arguments.
+static void RenderBackdropRows(const Bitmap32& tiny, int rw, int rh, COLORREF fadeTo,
+                               int lx0, int lx1, int ly0, int ly1, DWORD* dst, size_t stride)
 {
-    if (tiny.w < 2 || tiny.h < 2) return;
-    int x0 = r.left, y0 = r.top, x1 = r.right, y1 = r.bottom;
-    if (!ClipBox(cv, x0, y0, x1, y1)) return;
-    GdiFlush();
-    float rw = (float)(r.right - r.left), rh = (float)(r.bottom - r.top);
-    float s = std::max(rw / tiny.w, rh / tiny.h);
-    float offX = (rw - tiny.w * s) * 0.5f, offY = (rh - tiny.h * s) * 0.5f;
+    float rwf = (float)rw, rhf = (float)rh;
+    float s = std::max(rwf / tiny.w, rhf / tiny.h);
+    float offX = (rwf - tiny.w * s) * 0.5f, offY = (rhf - tiny.h * s) * 0.5f;
     int fr = GetRValue(fadeTo), fg = GetGValue(fadeTo), fb = GetBValue(fadeTo);
-    // The horizontal sample positions and weights depend only on the column, so compute
-    // them once per call instead of once per pixel (this is redrawn on every panel scroll
-    // tick: ~150k pixels).
-    const int W = x1 - x0;
+    // The horizontal sample positions and weights depend only on the column.
+    const int W = lx1 - lx0;
     std::vector<int> colA((size_t)W), colB((size_t)W);
     std::vector<float> colF((size_t)W);
     for (int i = 0; i < W; ++i)
     {
-        float u = ((x0 + i) - r.left - offX) / s - 0.5f;
+        float u = ((lx0 + i) - offX) / s - 0.5f;
         int ux = (int)std::floor(u);
         colF[i] = u - ux;
         colA[i] = ClampI(ux, 0, tiny.w - 1);
         colB[i] = ClampI(ux + 1, 0, tiny.w - 1);
     }
-    for (int y = y0; y < y1; ++y)
+    for (int ly = ly0; ly < ly1; ++ly, dst += stride)
     {
-        float t = (y - r.top) / rh;
+        float t = ly / rhf;
         float fade = 0.55f + 0.45f * Clamp01((t - 0.15f) / 0.85f);
         fade = fade * fade * (3 - 2 * fade);
-        float v = (y - r.top - offY) / s - 0.5f;
+        float v = (ly - offY) / s - 0.5f;
         int vy = (int)std::floor(v);
         float fy = v - vy;
         int ya = ClampI(vy, 0, tiny.h - 1), yb = ClampI(vy + 1, 0, tiny.h - 1);
-        DWORD* dst = PixelAt(cv, x0, y);
-        for (int x = x0; x < x1; ++x, ++dst)
+        for (int i = 0; i < W; ++i)
         {
-            const int ci = x - x0;
-            float fx = colF[ci];
-            int xa = colA[ci], xb = colB[ci];
+            float fx = colF[i];
+            int xa = colA[i], xb = colB[i];
             DWORD p00 = tiny.px[ya * tiny.w + xa], p10 = tiny.px[ya * tiny.w + xb];
             DWORD p01 = tiny.px[yb * tiny.w + xa], p11 = tiny.px[yb * tiny.w + xb];
             float ch[3];
@@ -1347,13 +1420,67 @@ static void DrawBackdrop(Canvas& cv, const Bitmap32& tiny, const RECT& r, COLORR
             }
             int rr = (int)(ch[0] + (fr - ch[0]) * fade), gg = (int)(ch[1] + (fg - ch[1]) * fade),
                 bb = (int)(ch[2] + (fb - ch[2]) * fade);
-            *dst = (DWORD)((rr << 16) | (gg << 8) | bb);
+            dst[i] = (DWORD)((rr << 16) | (gg << 8) | bb);
         }
     }
 }
 
+// The details panel redraws this on every scroll tick and hover, yet it only changes when
+// the cover, the panel size or the theme does. The last rendered backdrop is kept (keyed
+// on a hash of the 10x15 source) and later paints are a row copy.
+struct BackdropCache
+{
+    bool valid;
+    unsigned hash;
+    int w, h;
+    COLORREF fade;
+    std::vector<DWORD> px;
+    BackdropCache() : valid(false), hash(0), w(0), h(0), fade(0) {}
+};
+static BackdropCache g_backdropCache;
+
+static unsigned HashBitmap(const Bitmap32& b)
+{
+    unsigned hsh = 2166136261u ^ (unsigned)b.w;
+    hsh = (hsh * 16777619u) ^ (unsigned)b.h;
+    for (size_t i = 0; i < b.px.size(); ++i) hsh = (hsh * 16777619u) ^ b.px[i];
+    return hsh;
+}
+
+// Blurry, darkened backdrop from a tiny bitmap, fading into `fadeTo` at the bottom.
+static void DrawBackdrop(Canvas& cv, const Bitmap32& tiny, const RECT& r, COLORREF fadeTo)
+{
+    if (tiny.w < 2 || tiny.h < 2) return;
+    int x0 = r.left, y0 = r.top, x1 = r.right, y1 = r.bottom;
+    if (!ClipBox(cv, x0, y0, x1, y1)) return;
+    GdiFlush();
+    const int rw = r.right - r.left, rh = r.bottom - r.top;
+    const int lx0 = x0 - r.left, lx1 = x1 - r.left, ly0 = y0 - r.top, ly1 = y1 - r.top;
+    if ((long long)rw * rh > 1500000LL)       // unusually large: don't cache, just render what's visible
+    {
+        RenderBackdropRows(tiny, rw, rh, fadeTo, lx0, lx1, ly0, ly1, PixelAt(cv, x0, y0), (size_t)cv.w);
+        return;
+    }
+    BackdropCache& c = g_backdropCache;
+    unsigned hsh = HashBitmap(tiny);
+    if (!c.valid || c.hash != hsh || c.w != rw || c.h != rh || c.fade != fadeTo)
+    {
+        c.px.resize((size_t)rw * rh);
+        RenderBackdropRows(tiny, rw, rh, fadeTo, 0, rw, 0, rh, &c.px[0], (size_t)rw);
+        c.valid = true; c.hash = hsh; c.w = rw; c.h = rh; c.fade = fadeTo;
+    }
+    for (int y = y0; y < y1; ++y)
+        memcpy(PixelAt(cv, x0, y), &c.px[(size_t)(y - r.top) * rw + lx0], (size_t)(x1 - x0) * sizeof(DWORD));
+}
+
 static void Text(Canvas& cv, const std::wstring& t, RECT r, HFONT f, COLORREF c, UINT fmt)
 {
+    // DrawText clips to its rectangle (nothing here uses DT_NOCLIP), so a rectangle that
+    // misses the clip can't change a single pixel. A hover repaint is a tiny dirty rect
+    // but walks ~100 Text calls; this skips the font selection and layout for all of the
+    // ones that are not under it.
+    RECT hit;
+    if (t.empty() || !IntersectRect(&hit, &r, &cv.clip)) return;
     SelectObject(cv.dc, f);
     SetTextColor(cv.dc, c);
     DrawTextW(cv.dc, t.c_str(), (int)t.size(), &r, fmt | DT_NOPREFIX);
@@ -2138,12 +2265,17 @@ static void RenderAutoCover(Bitmap32& out, int w, int h, const Game& g)
     COLORREF acc = A;
 
     COLORREF c1 = Mix(acc, C_BLACK, 0.25), c2 = Mix(acc, C_BLACK, 0.80);
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x)
+    {
+        // The two divisions per pixel only depend on the column or the row.
+        std::vector<float> tx((size_t)w);
+        for (int x = 0; x < w; ++x) tx[x] = x / (float)w * 0.35f;
+        for (int y = 0; y < h; ++y)
         {
-            float t = Clamp01(x / (float)w * 0.35f + y / (float)h * 0.75f);
-            cv.px[y * w + x] = ToDw(Mix(c1, c2, t));
+            const float ty = y / (float)h * 0.75f;
+            DWORD* row = cv.px + (size_t)y * w;
+            for (int x = 0; x < w; ++x) row[x] = ToDw(Mix(c1, c2, Clamp01(tx[x] + ty)));
         }
+    }
     FillCircle(cv, w * 0.92f, h * 0.06f, w * 0.62f, Mix(acc, C_WHITE, 0.25), 46);
     FillCircle(cv, w * 0.05f, h * 0.98f, w * 0.50f, Mix(acc, C_WHITE, 0.10), 30);
     for (int k = 0; k < 6; ++k)   // faint diagonal light streaks
@@ -2181,7 +2313,8 @@ static void RenderAutoCover(Bitmap32& out, int w, int h, const Game& g)
     for (int y = (int)(h * 0.55f); y < h; ++y)
     {
         int op = (int)(170 * Clamp01((y - h * 0.55f) / (h * 0.45f)));
-        for (int x = 0; x < w; ++x) BlendDw(&cv.px[y * w + x], 0, Strength(1.0f, op));
+        const int st = Strength(1.0f, op);   // constant for the whole row
+        for (int x = 0; x < w; ++x) BlendDw(&cv.px[y * w + x], 0, st);
     }
 
     HFONT tf = MakeFontPx(std::max(9, (int)(w * 0.105f)), FW_BOLD);
@@ -3857,6 +3990,17 @@ static void PaintScene(Canvas& cv)
             std::min<LONG>(client.right, (LONG)panel.right + (LONG)S(56)),
             std::min<LONG>(client.bottom, (LONG)panel.bottom + (LONG)S(56))
         };
+        // Once the entrance animation has finished the sheet is fully opaque, so there is
+        // nothing to composite: paint it straight onto the frame, clipped to the sheet's
+        // area. This avoids allocating a sheet-sized canvas (a 700x940 DIB, copied from the
+        // frame and blitted back) on every hover, toggle and scroll over the open sheet.
+        if (g_overlayProgress >= 1.0f)
+        {
+            cv.PushClip(paintRect);
+            PaintSettings(cv);
+            cv.PopClip();
+            return;
+        }
         Canvas sheet(NULL, paintRect, 0, 0);
         if (cv.px && sheet.px)
         {
