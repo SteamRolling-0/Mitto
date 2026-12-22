@@ -7,6 +7,7 @@ on:
       - mitto-development
   pull_request:
     branches:
+      - main
       - mitto-development
   workflow_dispatch:
 
@@ -130,18 +131,25 @@ jobs:
           }
           Get-Item 'Mitto.exe' | Select-Object Name, Length
 
-      - name: Publish Mitto 1.2.0 release
+      - name: Publish Mitto 1.3.0 release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.0
-          name: Mitto 1.2.0
+          tag_name: v1.3.0
+          name: Mitto 1.3.0
           target_commitish: ${{ github.sha }}
           generate_release_notes: false
           body: |
             Mitto is a lightweight Windows game launcher that brings games from different sources into one customizable library. Organize your collection, add custom artwork, track play time, and launch games from a clean desktop interface.
 
-            Mitto 1.2.0 makes large libraries open and search much more smoothly.
+            Mitto 1.3.0 focuses on smoother rendering and more predictable performance across larger game libraries.
+
+            **Performance (1.3.0)**
+            - Reuses the main drawing buffer instead of repeatedly allocating a full-size buffer during painting.
+            - Spreads expensive cover-image decoding across frames with a small per-frame time budget.
+            - Keeps cover images in a bounded cache with least-recently-used eviction.
+            - Caches expensive backdrop rendering and improves bitmap and canvas operations.
+            - Limits launch-status refresh work per frame so large libraries do not trigger unbounded scans during painting.
 
             **Performance (1.2.0)**
             - Cover images are decoded within a small per-frame time budget, so a big library no longer freezes while it loads; covers fill in over the next few frames.
@@ -153,17 +161,12 @@ jobs:
             - The game panel backdrop is cached, so scrolling and hovering reuse it.
             - Faster circles, rings, lines and generated covers.
 
-            **Performance (1.1.0)**
+            **Performance and fixes (1.1.0)**
             - Hovering and animating controls repaints only the area that changed instead of the whole window.
             - Library cards outside the area being redrawn are skipped.
-            - The cover cache now evicts least recently used covers instead of discarding everything, so large libraries no longer re-decode every cover at once.
+            - The cover cache evicts least recently used covers instead of discarding everything.
             - Faster shadows, icons, fills and panel backdrops.
-
-            **Fixes (1.1.0)**
-            - Fixed missing pixels on thin outlines with small corner radii.
-            - Stacked translucent layers no longer drift darker.
-            - Fixed a graphics handle leak when editing games and removing them from the library.
-            - The "Missing files" state refreshes when you return to the window.
+            - Fixed missing pixels on thin outlines, translucent-layer colour drift, a graphics handle leak, and stale "Missing files" state after returning to the window.
 
             Download `Mitto.exe` below to get started.
           draft: false
