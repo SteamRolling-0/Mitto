@@ -74,11 +74,11 @@
 #define VK_OEM_COMMA 0xBC
 #endif
 
-#include "src/model.inc"
-#include "src/graphics.inc"
-#include "src/state.inc"
-#include "src/painting.inc"
-#include "src/editor.inc"
-#include "src/actions.inc"
-#include "src/window.inc"
-#include "src/entry.inc"
+#include "src/model.hpp"
+#include "src/graphics.hpp"
+#include "src/state.hpp"
+#include "src/painting.hpp"
+#include "src/editor.hpp"
+#include "src/actions.hpp"
+#include "src/window.hpp"
+#include "src/entry.hpp"
