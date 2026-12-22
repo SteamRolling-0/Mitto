@@ -19,7 +19,7 @@
  * Images (JPG/PNG/BMP/GIF) are decoded with GDI+, which ships with Windows and
  * is loaded at runtime, so no extra libraries are needed to build.
  *
- * Build: Dev-C++, -std=c++11, MinGW base laaibraries only.
+ * Build: Dev-C++, -std=c++11, MinGW base libraries only.
  * Linker flags: -mwindows -lcomctl32 -lcomdlg32 -lgdi32
  *
  * Data: games.dat (UTF-8 text), settings.ini and a covers\ folder, all next to
