@@ -76,6 +76,7 @@ static bool BehaviourToggleValue(int index)
     case 1: return g_set.minimizeOnPlay;
     case 2: return g_set.confirmRemove;
     case 3: return g_set.showSearch;
+    case 4: return g_set.reduceMotion;
     }
     return false;
 }
@@ -88,6 +89,7 @@ static void SetBehaviourToggleValue(int index, bool value)
     case 1: g_set.minimizeOnPlay = value; break;
     case 2: g_set.confirmRemove = value; break;
     case 3: g_set.showSearch = value; break;
+    case 4: g_set.reduceMotion = value; break;
     }
 }
 
@@ -96,7 +98,7 @@ static void Toggle(Canvas& cv, const RECT& r, bool on, bool hover, int animKey =
     // One animated value drives the entire switch: track colour and knob position
     // can never disagree while a setting is transitioning.
     float t = on ? 1.0f : 0.0f;
-    if (animKey >= 0 && animKey < 4)
+    if (animKey >= 0 && animKey < TOGGLE_COUNT)
     {
         if (g_togglePosition[animKey] < 0.0f)
             g_togglePosition[animKey] = t;
@@ -120,7 +122,9 @@ static void Scrollbar(Canvas& cv, const RECT& track, const Scroller& s, int hotI
     int th = track.bottom - track.top;
     int thumbH = std::max(S(40), (int)((long long)th * s.view / s.content));
     float maxS = (float)(s.content - s.view);
-    int thumbY = track.top + (int)((th - thumbH) * (s.pos / maxS));
+    float frac = s.pos / maxS;                       // the overscroll bounce can briefly leave 0..1
+    if (frac < 0.0f) frac = 0.0f; else if (frac > 1.0f) frac = 1.0f;
+    int thumbY = track.top + (int)((th - thumbH) * frac);
     RECT thumb = { track.left, thumbY, track.right, thumbY + thumbH };
     bool hot = Hovered(hotId) || g_drag == which + 1;
     FillRoundRect(cv, thumb, (track.right - track.left) * 0.5f, Mix(T.text, T.base, hot ? 0.55 : 0.78));

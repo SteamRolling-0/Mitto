@@ -21,7 +21,7 @@ static bool OverlayDirtyRect(RECT& out)
     else if (g_overlay == OV_SETTINGS)
     {
         panel = SheetRect(std::min(S(700), (int)(client.right - client.left) - S(24)),
-                          g_shortH ? S(680) : S(940));
+                          g_shortH ? S(705) : S(988));
     }
     else return false;
     out.left   = std::max<LONG>(client.left,   (LONG)panel.left   - (LONG)margin);
@@ -295,12 +295,13 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         ++g_coverClock;   // covers requested from here on are protected from eviction this frame
         BeginCoverBudget();
         g_coverPending = false;
+        g_coverFade = false;
         {
             Canvas cv(hdc, ps.rcPaint, ps.rcPaint.left, ps.rcPaint.top);
             PaintScene(cv);
         }
         EndPaint(h, &ps);
-        if (g_coverPending) SetTimer(h, TIMER_COVERS, 16, NULL);   // finish deferred covers next frame
+        if (g_coverPending || g_coverFade) { g_coverNeedFull = g_coverPending; SetTimer(h, TIMER_COVERS, 16, NULL); }   // next frame of a deferred cover / fade
         if (g_syncHover) { g_syncHover = false; SyncHoverToCursor(); }
         return 0;
     }
@@ -496,8 +497,20 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         ScreenToClient(h, &p);
         float delta = -(float)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * S(110);
-        if (PtInRect(&g_rcPanel, p)) ScrollTo(g_panelScroll, g_panelScroll.target + delta);
-        else ScrollTo(g_gridScroll, g_gridScroll.target + delta);
+        Scroller& ws = PtInRect(&g_rcPanel, p) ? g_panelScroll : g_gridScroll;
+        const float maxS = (float)std::max(0, ws.content - ws.view);
+        const bool atTop = ws.target <= 0.5f && delta < 0, atEnd = ws.target >= maxS - 0.5f && delta > 0;
+        if (MotionOn() && maxS > 0 && (atTop || atEnd))
+        {
+            // Still pushing against an end: stretch the content a little (rubber band) and let
+            // the scroll timer ease it back.
+            float pull = std::min((float)S(34), std::fabs(delta) * 0.22f) * (delta < 0 ? -1.0f : 1.0f);
+            float lo = -(float)S(48), hi = maxS + S(48);
+            ws.pos = std::max(lo, std::min(hi, ws.pos + pull));
+            StartScrollAnim();
+            InvalidateRect(h, &(&ws == &g_panelScroll ? g_rcPanel : g_rcGrid), FALSE);
+        }
+        else ScrollTo(ws, ws.target + delta);
         return 0;
     }
 
@@ -606,7 +619,8 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         if (wp == TIMER_COVERS)
         {
             KillTimer(h, TIMER_COVERS);
-            InvalidateRect(h, NULL, FALSE);
+            if (g_coverNeedFull) InvalidateRect(h, NULL, FALSE);
+            else InvalidateRect(h, &g_rcGrid, FALSE);      // a fade only touches the library grid
         }
         else if (wp == TIMER_TOAST)
         {
@@ -662,11 +676,22 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 hoverAnim = true;      // one last frame at the settled value
             }
             if (g_themeFade > 0) { g_themeFade = std::max(0, g_themeFade - 18); active = true; full = true; }
-            if (g_overlay != OV_NONE && g_overlayProgress < 1.0f) {
+            if (g_overlayClosing)
+            {
+                float t = MotionOn() ? (float)(GetTickCount() - g_overlayCloseTick) / 140.0f : 1.0f;
+                if (t >= 1.0f) { FinishCloseOverlay(); full = true; }
+                else
+                {
+                    g_overlayProgress = g_overlayCloseFrom * (1.0f - t);
+                    if (g_overlay == OV_SETTINGS) sheet = true; else full = true;
+                    active = true;
+                }
+            }
+            else if (g_overlay != OV_NONE && g_overlayProgress < 1.0f) {
                 if (g_overlay == OV_SETTINGS || g_overlay == OV_EDIT) sheet = true;
                 else full = true;      // the confirm dialog fades the whole backdrop
                 // Time-based easing stays smooth even when timer messages are delayed.
-                float t = (float)(GetTickCount() - g_overlayStartTick) / 190.0f;
+                float t = MotionOn() ? (float)(GetTickCount() - g_overlayStartTick) / 190.0f : 1.0f;
                 if (t > 1.0f) t = 1.0f;
                 g_overlayProgress = t;
                 if (t >= 1.0f && g_editDlg && g_editDlg->animating) {
@@ -683,7 +708,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 }
                 active = true;
             }
-            for (int i = 0; i < 4; ++i) if (g_togglePosition[i] >= 0.0f) {
+            for (int i = 0; i < TOGGLE_COUNT; ++i) if (g_togglePosition[i] >= 0.0f) {
                 bool target = BehaviourToggleValue(i);
                 float goal = target ? 1.0f : 0.0f;
                 float d = goal - g_togglePosition[i];
@@ -715,6 +740,57 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 }
             }
 
+            // Selection ring easing.
+            {
+                const float ks = EaseStep(dt, 60.0f);
+                for (std::map<unsigned, float>::iterator si = g_cardSel.begin(); si != g_cardSel.end();)
+                {
+                    const unsigned uid = si->first;
+                    const bool on = uid == g_selUid;
+                    const float goal = on ? 1.0f : 0.0f, d = goal - si->second;
+                    bool moved = true;
+                    if (std::fabs(d) < 0.02f) { moved = si->second != goal; si->second = goal; }
+                    else { si->second += d * ks; active = true; }
+                    if (moved && !full)
+                        for (size_t i = 0; i < g_hots.size(); ++i)
+                            if (g_hots[i].id == H_CARD && g_hots[i].data == (int)uid) { RepaintRect(g_hots[i].vis); break; }
+                    if (si->second == goal) g_cardSel.erase(si++);     // settled: painting falls back to selected/not selected
+                    else ++si;
+                }
+            }
+            // Cards sliding / fading after a filter, sort or search change.
+            if (!g_viewAnim.empty())
+            {
+                InvalidateRect(h, &g_rcGrid, FALSE);
+                if (ViewAnimEase() >= 1.0f) g_viewAnim.clear(); else active = true;
+            }
+            // Details panel content fade after a selection change.
+            if (g_panelFadeOn)
+            {
+                InvalidateRect(h, &g_rcPanel, FALSE);
+                if (PanelFadeEase() >= 1.0f) g_panelFadeOn = false; else active = true;
+            }
+
+            // Toast: fade/slide in at the start and out at the end of its life (see PaintToast).
+            if (!g_toast.empty())
+            {
+                DWORD age = GetTickCount() - g_toastStart;
+                if (MotionOn() && (age < 200 || age + 240 > g_toastLife))
+                {
+                    RECT tr = g_rcGrid;
+                    tr.top = tr.bottom - S(120);
+                    InvalidateRect(h, &tr, FALSE);
+                    active = true;
+                }
+            }
+            // Tooltip: fades in a moment after it first appears.
+            if (!g_tipShown.empty() && MotionOn() && GetTickCount() - g_tipSince < 160)
+            {
+                RECT tp = { g_tipAnchor.right, g_tipAnchor.top - S(12), g_tipAnchor.right + S(470), g_tipAnchor.bottom + S(12) };
+                InvalidateRect(h, &tp, FALSE);
+                active = true;
+            }
+
             if (full) InvalidateRect(h, NULL, FALSE);
             else
             {
@@ -731,6 +807,10 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 
     case WM_APP_EXITED:
         OnGameExited((unsigned)wp);
+        return 0;
+
+    case WM_APP_COVER:
+        if (ApplyCoverResults()) InvalidateRect(h, NULL, FALSE);
         return 0;
 
     case WM_DROPFILES:
@@ -783,6 +863,10 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         }
         return 0;
     }
+
+    case WM_SETTINGCHANGE:
+        RefreshSystemAnimations();   // the user may have toggled Windows' animation setting
+        break;
 
     case WM_ACTIVATE:
         if (LOWORD(wp) != WA_INACTIVE) InvalidateLaunchCache(g_games);   // files may have moved while we were in the background

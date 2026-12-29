@@ -635,7 +635,7 @@ static void StartEditOverlay(const Game& source, bool isNew)
     // Native EDIT children cannot be alpha blended with the GDI+ sheet.
     // Keep them hidden until the sheet completes the same fade/pop as Settings.
     st->animating = true;
-    g_overlayStartTick = GetTickCount();
+    g_overlayStartTick = GetTickCount(); g_overlayClosing = false;
     SetTimer(g_hMain, TIMER_ANIM, 10, NULL);
     ShowWindow(g_hSearch, SW_HIDE);
     Repaint();

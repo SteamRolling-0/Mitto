@@ -173,18 +173,30 @@ static void PaintRail(Canvas& cv)
 
 static void PaintTip(Canvas& cv)
 {
-    if (g_tipText.empty() || g_overlay != OV_NONE) return;
+    if (g_tipText.empty() || g_overlay != OV_NONE) { g_tipShown.clear(); return; }
+    if (g_tipText != g_tipShown) { g_tipShown = g_tipText; g_tipSince = GetTickCount(); }
+    // Fade and slide in over ~150 ms after the tip first appears.
+    float a = 1.0f;
+    if (MotionOn())
+    {
+        a = std::min(1.0f, (float)(GetTickCount() - g_tipSince) / 150.0f);
+        float inv = 1.0f - a;
+        a = 1.0f - inv * inv * inv;
+    }
+    const int op = (int)(255.0f * a + 0.5f);
+    if (op <= 0) return;
     // Stay inside the area Tipped() repaints, or long names leave pieces of the bubble behind.
     int w = std::min(TextWidth(cv.dc, g_fSmallSemi, g_tipText) + S(24), S(428)), h = S(30);
-    int x = g_tipAnchor.right + S(12), cy = (g_tipAnchor.top + g_tipAnchor.bottom) / 2;
+    int x = g_tipAnchor.right + S(12) - (int)std::floor(S(6) * (1.0f - a) + 0.5f), cy = (g_tipAnchor.top + g_tipAnchor.bottom) / 2;
     RECT r = { x, cy - h / 2, x + w, cy + h / 2 };
-    DropShadow(cv, r, Sf(8), Sf(12), S(4), 150);
-    FillRoundRect(cv, r, Sf(8), Mix(T.raised, C_WHITE, 0.05));
-    StrokeRoundRect(cv, r, Sf(8), 1.0f, T.line);
+    DropShadow(cv, r, Sf(8), Sf(12), S(4), (int)(150.0f * a + 0.5f));
+    const COLORREF bubble = Mix(T.raised, C_WHITE, 0.05);
+    FillRoundRect(cv, r, Sf(8), bubble, op);
+    StrokeRoundRect(cv, r, Sf(8), 1.0f, T.line, op);
     float arrow[6] = { (float)x + 1, cy - Sf(5), (float)x + 1, cy + Sf(5), (float)x - Sf(5), (float)cy };
-    FillPolygon(cv, arrow, 3, Mix(T.raised, C_WHITE, 0.05));
+    FillPolygon(cv, arrow, 3, bubble, op);
     RECT tr = { r.left + S(8), r.top, r.right - S(8), r.bottom };
-    Text(cv, g_tipText, tr, g_fSmallSemi, T.text, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    Text(cv, g_tipText, tr, g_fSmallSemi, a >= 1.0f ? T.text : Mix(bubble, T.text, a), DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 }
 
 static void PaintSidebar(Canvas& cv)

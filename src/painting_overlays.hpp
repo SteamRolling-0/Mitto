@@ -9,22 +9,37 @@ static void PaintToast(Canvas& cv)
     int w = std::min(tw + S(g_toastError ? 100 : 68), available);
     int h = S(g_toastError ? 52 : 46);
     int cx = (g_rcGrid.left + g_rcGrid.right) / 2;
-    RECT r = { cx - w / 2, g_rcGrid.bottom - S(28) - h, cx + w / 2, g_rcGrid.bottom - S(28) };
+    // Eased entrance and exit: rises while fading in, sinks while fading out.
+    float a = 1.0f;
+    if (MotionOn())
+    {
+        float age = (float)(GetTickCount() - g_toastStart);
+        float in = std::min(1.0f, age / 200.0f), out = std::min(1.0f, ((float)g_toastLife - age) / 240.0f);
+        if (out < 0.0f) out = 0.0f;
+        a = std::min(in, out);
+        float inv = 1.0f - a;
+        a = 1.0f - inv * inv * inv;
+    }
+    const int op = (int)(255.0f * a + 0.5f);
+    if (op <= 0) return;
+    const int slide = (int)std::floor(S(14) * (1.0f - a) + 0.5f);
+    RECT r = { cx - w / 2, g_rcGrid.bottom - S(28) - h + slide, cx + w / 2, g_rcGrid.bottom - S(28) + slide };
     float radius = h * 0.5f;
-    DropShadow(cv, r, radius, Sf(20), S(8), 160);
+    DropShadow(cv, r, radius, Sf(20), S(8), (int)(160.0f * a + 0.5f));
     COLORREF surface = g_toastError ? Mix(T.raised, C_RED, 0.075) : Mix(T.raised, C_WHITE, 0.04);
     COLORREF outline = g_toastError ? Mix(T.line, C_RED, 0.30) : Mix(T.line, C_WHITE, 0.08);
-    FillRoundRect(cv, r, radius, surface);
-    StrokeRoundRect(cv, r, radius, 1.0f, outline);
+    FillRoundRect(cv, r, radius, surface, op);
+    StrokeRoundRect(cv, r, radius, 1.0f, outline, op);
+    const COLORREF toastText = a >= 1.0f ? T.text : Mix(surface, T.text, a);
 
     float icy = (r.top + r.bottom) * 0.5f;
     if (!g_toastError)
     {
         float icx = r.left + Sf(26);
-        FillCircle(cv, icx, icy, Sf(10), A);
-        GlyphCheck(cv, icx, icy, Sf(10), A_INK);
+        FillCircle(cv, icx, icy, Sf(10), A, op);
+        if (a > 0.4f) GlyphCheck(cv, icx, icy, Sf(10), a >= 1.0f ? A_INK : Mix(A, A_INK, a));
         RECT tr = { r.left + S(44), r.top + S(2), r.right - S(24), r.bottom - S(2) };
-        Text(cv, g_toast, tr, g_fBodySemi, T.text,
+        Text(cv, g_toast, tr, g_fBodySemi, toastText,
              DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
     else
@@ -32,7 +47,7 @@ static void PaintToast(Canvas& cv)
         // Error messages have no leading icon, so their visual centre is the
         // exact centre of the toast rather than the centre of a shifted text area.
         RECT tr = { r.left + S(18), r.top + S(2), r.right - S(18), r.bottom - S(2) };
-        Text(cv, g_toast, tr, g_fBodySemi, T.text,
+        Text(cv, g_toast, tr, g_fBodySemi, toastText,
              DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
 }
@@ -68,7 +83,7 @@ static void PaintSettings(Canvas& cv)
     const int labelGap = c ? S(14) : S(19), sectionGap = c ? S(6) : S(12);
     RECT cl;
     GetClientRect(g_hMain, &cl);
-    RECT r = SheetRect(std::min(S(700), (int)(cl.right - cl.left) - S(24)), c ? S(680) : S(940));
+    RECT r = SheetRect(std::min(S(700), (int)(cl.right - cl.left) - S(24)), c ? S(705) : S(988));
     Sheet(cv, r);
     AddHot(r, H_OV_PANEL, 0, false, &kNoVisual);
     int pad = c ? S(24) : S(34);
@@ -194,13 +209,15 @@ static void PaintSettings(Canvas& cv)
     SectionLabel(cv, x0, y, x1, L"BEHAVIOUR");
     y += c ? S(14) : S(18);
     int rowH = c ? S(25) : S(46);
-    const wchar_t* names[4] = { L"Show titles under covers", L"Minimize while playing", L"Confirm before removing", L"Show search bar" };
-    const wchar_t* descs[4] = { L"Display each game's title and last-played date beneath its cover",
+    const wchar_t* names[TOGGLE_COUNT] = { L"Show titles under covers", L"Minimize while playing", L"Confirm before removing", L"Show search bar", L"Reduce motion" };
+    const wchar_t* descs[TOGGLE_COUNT] = { L"Display each game's title and last-played date beneath its cover",
                                 L"Minimise Mitto when a game launches and restore it when the game closes",
                                 L"Request confirmation before removing a game from your library",
-                                L"Display the title-bar search field. Ctrl+F remains available when hidden" };
-    bool vals[4] = { BehaviourToggleValue(0), BehaviourToggleValue(1), BehaviourToggleValue(2), BehaviourToggleValue(3) };
-    for (int i = 0; i < 4; ++i)
+                                L"Display the title-bar search field. Ctrl+F remains available when hidden",
+                                L"Switch animations off. Mitto also follows the Windows animation setting" };
+    bool vals[TOGGLE_COUNT];
+    for (int i = 0; i < TOGGLE_COUNT; ++i) vals[i] = BehaviourToggleValue(i);
+    for (int i = 0; i < TOGGLE_COUNT; ++i)
     {
         RECT row = { x0 - S(10), y, x1 + S(10), y + rowH };
         bool h = Hovered(H_SET_TOGGLE, i);
@@ -296,7 +313,7 @@ static void PaintScene(Canvas& cv)
         GetClientRect(g_hMain, &client);
         const bool compact = g_shortH;
         int sheetW = std::min(S(700), (int)(client.right - client.left) - S(24));
-        int sheetH = compact ? S(680) : S(940);
+        int sheetH = compact ? S(705) : S(988);
         RECT panel = SheetRect(sheetW, sheetH);
         RECT paintRect = {
             std::max<LONG>(client.left, (LONG)panel.left - (LONG)S(56)),

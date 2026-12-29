@@ -219,7 +219,9 @@ namespace gdip
 }
 
 // Loads an image file, centre-cropped and high-quality scaled to w x h.
-static bool LoadImageCover(const std::wstring& path, int w, int h, Bitmap32& out)
+// Pure decode (no UI state: the background colour is passed in), so it can run on the cover
+// worker thread. gdip::Init() must have succeeded on the UI thread first.
+static bool DecodeCoverFile(const std::wstring& path, int w, int h, DWORD bg, Bitmap32& out)
 {
     if (!gdip::Init() || w <= 0 || h <= 0) return false;
     void* img = NULL;
@@ -236,7 +238,7 @@ static bool LoadImageCover(const std::wstring& path, int w, int h, Bitmap32& out
 
     out.w = w;
     out.h = h;
-    out.px.assign((size_t)w * h, ToDw(T.card));
+    out.px.assign((size_t)w * h, bg);
     void* bmp = NULL;
     bool done = false;
     if (gdip::fromScan0(w, h, w * 4, 0x00022009 /* PixelFormat32bppRGB */, (BYTE*)&out.px[0], &bmp) == 0 && bmp)
@@ -257,6 +259,11 @@ static bool LoadImageCover(const std::wstring& path, int w, int h, Bitmap32& out
     }
     gdip::disposeImage(img);
     return done;
+}
+
+static bool LoadImageCover(const std::wstring& path, int w, int h, Bitmap32& out)
+{
+    return DecodeCoverFile(path, w, h, ToDw(T.card), out);
 }
 
 // Draws an automatic cover for a game: tinted gradient, its icon and its name. A
@@ -380,10 +387,11 @@ struct CoverEntry
     Bitmap32 img, tiny;
     int kind;
     unsigned long long used;   // g_coverClock when this entry was last requested
-    bool pending;              // placeholder shown while the real image waits for decode budget
+    bool pending;              // placeholder shown until the real cover is ready
+    unsigned ticket;           // non-zero: a worker-thread decode is in flight for this entry
     mutable bool fading;       // the real image just replaced a placeholder: fade it up from dark
     mutable DWORD fadeStart;   // GetTickCount() when that happened
-    CoverEntry() : kind(COVER_AUTO), used(0), pending(false), fading(false), fadeStart(0) {}
+    CoverEntry() : kind(COVER_AUTO), used(0), pending(false), ticket(0), fading(false), fadeStart(0) {}
 };
 
 // Keyed by a plain struct: building a wstring key (several allocations) for every
@@ -408,7 +416,9 @@ static std::map<CoverKey, CoverEntry> g_covers;
 // count too: finding out that there is no image and extracting the icon also hit the disk.
 static LONGLONG g_qpcFreq = 0, g_paintStart = 0;
 static int g_paintDecodes = 0;
-static bool g_coverPending = false;
+static bool g_coverPending = false;      // a placeholder is waiting for UI-thread budget: repaint everything soon
+static bool g_coverFade = false;         // a cover is fading in: only the grid needs repainting
+static bool g_coverNeedFull = false;
 static LONGLONG QpcNow() { LARGE_INTEGER v; QueryPerformanceCounter(&v); return v.QuadPart; }
 static void BeginCoverBudget()
 {
@@ -437,6 +447,118 @@ static void ClearAutoCovers()
     }
 }
 
+// ---- background cover decoding ---------------------------------------------------------
+// Decoding an image file (GDI+ bicubic) is the slowest thing the launcher does, and it used to
+// happen inside WM_PAINT. One worker thread now decodes files; the card shows a placeholder
+// until WM_APP_COVER delivers the result. Only the pure decode runs off the UI thread; all
+// cache bookkeeping, generated covers and GDI icon work stay on it.
+struct CoverJob    { unsigned uid; int w, h; unsigned ticket; int kind; DWORD bg; std::wstring src; };
+struct CoverResult { unsigned uid; int w, h; unsigned ticket; int kind; bool ok; Bitmap32 img; };
+static const UINT WM_APP_COVER = WM_APP + 3;
+static CRITICAL_SECTION g_cvCs;
+static bool g_cvCsInit = false;
+static std::vector<CoverJob> g_cvJobs;
+static std::vector<CoverResult> g_cvResults;
+static bool g_cvRunning = false;
+static HANDLE g_cvThread = NULL;
+static unsigned g_cvTicket = 1;
+static void NotifyCoverReady();     // posts WM_APP_COVER to the main window (defined once g_hMain exists)
+
+static DWORD WINAPI CoverWorker(LPVOID)
+{
+    for (;;)
+    {
+        CoverJob job;
+        EnterCriticalSection(&g_cvCs);
+        if (g_cvJobs.empty()) { g_cvRunning = false; LeaveCriticalSection(&g_cvCs); return 0; }
+        job = g_cvJobs.back();        // newest request first: most likely still on screen
+        g_cvJobs.pop_back();
+        LeaveCriticalSection(&g_cvCs);
+
+        CoverResult r;
+        r.uid = job.uid; r.w = job.w; r.h = job.h; r.ticket = job.ticket; r.kind = job.kind;
+        r.ok = DecodeCoverFile(job.src, job.w, job.h, job.bg, r.img);
+
+        EnterCriticalSection(&g_cvCs);
+        g_cvResults.push_back(r);
+        LeaveCriticalSection(&g_cvCs);
+        NotifyCoverReady();
+    }
+}
+
+static bool QueueCoverDecode(unsigned uid, int w, int h, int kind, const std::wstring& src, unsigned& ticketOut)
+{
+    if (w <= 0 || h <= 0 || !gdip::Init()) return false;     // GDI+ is initialised here, on the UI thread
+    if (!g_cvCsInit) { InitializeCriticalSection(&g_cvCs); g_cvCsInit = true; }
+    CoverJob j;
+    j.uid = uid; j.w = w; j.h = h; j.kind = kind; j.src = src; j.bg = ToDw(T.card);
+    j.ticket = g_cvTicket++;
+    EnterCriticalSection(&g_cvCs);
+    g_cvJobs.push_back(j);
+    bool start = !g_cvRunning;
+    if (start) g_cvRunning = true;
+    LeaveCriticalSection(&g_cvCs);
+    if (start)
+    {
+        if (g_cvThread) { CloseHandle(g_cvThread); g_cvThread = NULL; }
+        g_cvThread = CreateThread(NULL, 0, CoverWorker, NULL, 0, NULL);
+        if (!g_cvThread)
+        {
+            EnterCriticalSection(&g_cvCs);
+            g_cvRunning = false;
+            g_cvJobs.clear();
+            LeaveCriticalSection(&g_cvCs);
+            return false;
+        }
+    }
+    ticketOut = j.ticket;
+    return true;
+}
+
+// tiny blurred copy for backdrops: box-average down to 10 x 15
+static void BuildTiny(CoverEntry& e)
+{
+    e.tiny.px.clear();
+    e.tiny.w = e.tiny.h = 0;
+    if (e.img.w <= 0 || e.img.h <= 0) return;
+    e.tiny.w = 10;
+    e.tiny.h = 15;
+    e.tiny.px.resize(150);
+    for (int ty = 0; ty < 15; ++ty)
+        for (int tx = 0; tx < 10; ++tx)
+        {
+            int xa = tx * e.img.w / 10, xb = std::max(xa + 1, (tx + 1) * e.img.w / 10);
+            int ya = ty * e.img.h / 15, yb = std::max(ya + 1, (ty + 1) * e.img.h / 15);
+            long long sr = 0, sg = 0, sb = 0, n = 0;
+            for (int y = ya; y < yb; y += 2)
+                for (int x = xa; x < xb; x += 2)
+                {
+                    DWORD p = e.img.px[(size_t)y * e.img.w + x];
+                    sr += (p >> 16) & 255; sg += (p >> 8) & 255; sb += p & 255; ++n;
+                }
+            if (!n) n = 1;
+            e.tiny.px[ty * 10 + tx] = (DWORD)(((sr / n) << 16) | ((sg / n) << 8) | (sb / n));
+        }
+}
+
+// Keep memory bounded by evicting the least recently used covers. Anything requested during
+// the current frame is never evicted, so references handed out earlier in the same paint
+// stay valid.
+static void TrimCovers()
+{
+    while (g_coverBytes > kCoverBudget)
+    {
+        std::map<CoverKey, CoverEntry>::iterator oldest = g_covers.end(), it;
+        for (it = g_covers.begin(); it != g_covers.end(); ++it)
+            if (it->second.used < g_coverClock &&
+                (oldest == g_covers.end() || it->second.used < oldest->second.used))
+                oldest = it;
+        if (oldest == g_covers.end()) break;
+        g_coverBytes -= CoverBytes(oldest->second);
+        g_covers.erase(oldest);
+    }
+}
+
 static const CoverEntry& GetCover(const Game& g, int w, int h)
 {
     CoverKey key;
@@ -448,7 +570,7 @@ static const CoverEntry& GetCover(const Game& g, int w, int h)
     {
         ep = &it->second;
         ep->used = g_coverClock;
-        if (!ep->pending) return *ep;
+        if (!ep->pending || ep->ticket) return *ep;        // ready, or the worker is decoding it
         if (!DecodeBudgetLeft()) { g_coverPending = true; return *ep; }
         // Budget available: replace the placeholder in place (references stay valid).
         g_coverBytes -= CoverBytes(*ep);
@@ -475,53 +597,67 @@ static const CoverEntry& GetCover(const Game& g, int w, int h)
         ++g_paintDecodes;
         int kind = COVER_AUTO;
         std::wstring src = FindCoverSource(g, kind);
-        if (!src.empty() && LoadImageCover(src, w, h, e.img)) e.kind = kind;
+        unsigned ticket = 0;
+        if (!src.empty() && QueueCoverDecode(g.uid, w, h, kind, src, ticket))
+        {
+            e.pending = true;
+            e.ticket = ticket;
+            RenderAutoCover(e.img, w, h, g, true);       // placeholder until the worker delivers
+        }
         else RenderAutoCover(e.img, w, h, g);
     }
 
     if (upgraded && !e.pending) { e.fading = true; e.fadeStart = GetTickCount(); }   // fade the real cover in
-
-    // tiny blurred copy for backdrops: box-average down to 10 x 15
-    if (e.img.w > 0)
-    {
-        e.tiny.w = 10;
-        e.tiny.h = 15;
-        e.tiny.px.resize(150);
-        for (int ty = 0; ty < 15; ++ty)
-            for (int tx = 0; tx < 10; ++tx)
-            {
-                int xa = tx * e.img.w / 10, xb = std::max(xa + 1, (tx + 1) * e.img.w / 10);
-                int ya = ty * e.img.h / 15, yb = std::max(ya + 1, (ty + 1) * e.img.h / 15);
-                long long sr = 0, sg = 0, sb = 0, n = 0;
-                for (int y = ya; y < yb; y += 2)
-                    for (int x = xa; x < xb; x += 2)
-                    {
-                        DWORD p = e.img.px[(size_t)y * e.img.w + x];
-                        sr += (p >> 16) & 255; sg += (p >> 8) & 255; sb += p & 255; ++n;
-                    }
-                if (!n) n = 1;
-                e.tiny.px[ty * 10 + tx] = (DWORD)(((sr / n) << 16) | ((sg / n) << 8) | (sb / n));
-            }
-    }
+    BuildTiny(e);
     g_coverBytes += CoverBytes(e);
-
-    // Keep memory bounded by evicting the least recently used covers. The old code
-    // threw the *whole* cache away past 600 entries, which made every visible card
-    // re-decode its image (synchronously, on the UI thread) on the next frame.
-    // Anything requested during the current frame is never evicted, so references
-    // handed out earlier in the same paint stay valid.
-    while (g_coverBytes > kCoverBudget)
-    {
-        std::map<CoverKey, CoverEntry>::iterator oldest = g_covers.end();
-        for (it = g_covers.begin(); it != g_covers.end(); ++it)
-            if (it->second.used < g_coverClock &&
-                (oldest == g_covers.end() || it->second.used < oldest->second.used))
-                oldest = it;
-        if (oldest == g_covers.end()) break;
-        g_coverBytes -= CoverBytes(oldest->second);
-        g_covers.erase(oldest);
-    }
+    TrimCovers();
     return e;
+}
+
+// Called on the UI thread for WM_APP_COVER. Returns true if anything on screen may have changed.
+static bool ApplyCoverResults()
+{
+    if (!g_cvCsInit) return false;
+    std::vector<CoverResult> done;
+    EnterCriticalSection(&g_cvCs);
+    done.swap(g_cvResults);
+    LeaveCriticalSection(&g_cvCs);
+    bool changed = false;
+    for (size_t i = 0; i < done.size(); ++i)
+    {
+        CoverResult& r = done[i];
+        CoverKey key;
+        key.uid = r.uid; key.w = r.w; key.h = r.h;
+        std::map<CoverKey, CoverEntry>::iterator it = g_covers.find(key);
+        if (it == g_covers.end() || !it->second.pending || it->second.ticket != r.ticket) continue;   // evicted or superseded
+        CoverEntry& e = it->second;
+        g_coverBytes -= CoverBytes(e);
+        e.pending = false;
+        e.ticket = 0;
+        if (r.ok)
+        {
+            e.img.w = r.img.w; e.img.h = r.img.h;
+            e.img.px.swap(r.img.px);
+            e.kind = r.kind;
+            e.fading = true; e.fadeStart = GetTickCount();
+            BuildTiny(e);
+            changed = true;
+        }
+        else
+        {
+            // Unreadable image: use the generated cover instead, as the synchronous path did.
+            int gi = FindGame(r.uid);
+            if (gi >= 0)
+            {
+                e.kind = COVER_AUTO;
+                RenderAutoCover(e.img, r.w, r.h, g_games[gi]);
+                BuildTiny(e);
+                changed = true;
+            }
+        }
+        g_coverBytes += CoverBytes(e);
+    }
+    return changed;
 }
 
 static void PurgeCovers(unsigned uid)

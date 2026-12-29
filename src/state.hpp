@@ -54,16 +54,58 @@ static float FrameDtMs(double& last)
     return dt < 1.0f ? 1.0f : (dt > 100.0f ? 100.0f : dt);
 }
 // Fraction of the remaining distance to cover in dtMs for an exponential ease with time constant tauMs.
-static float EaseStep(float dtMs, float tauMs) { return 1.0f - std::exp(-dtMs / tauMs); }
+// Motion is off when the user chose "Reduce motion" in Mitto or turned animations off in
+// Windows (Settings > Accessibility > Visual effects). Everything that animates then snaps.
+static bool g_sysAnimations = true;
+static void RefreshSystemAnimations()
+{
+    BOOL on = TRUE;
+    if (SystemParametersInfoW(0x1042 /* SPI_GETCLIENTAREAANIMATION */, 0, &on, 0)) g_sysAnimations = on != FALSE;
+}
+static bool MotionOn() { return g_sysAnimations && !g_set.reduceMotion; }
+static float EaseStep(float dtMs, float tauMs) { return MotionOn() ? 1.0f - std::exp(-dtMs / tauMs) : 1.0f; }
 static double g_animLastMs = 0.0, g_scrollLastMs = 0.0;
 
 // Per-card hover animation (0 = resting, 1 = raised). Entries exist only while a card is
 // hovered or still easing back down.
 static std::map<unsigned, float> g_cardHover;
 
+// Selection ring (0 = hidden, 1 = shown) per card, eased the same way. Entries exist only
+// while a card is gaining or losing the ring.
+static std::map<unsigned, float> g_cardSel;
+static unsigned g_selSeen = 0;            // the selection the animations have been told about
+static DWORD g_panelFadeStart = 0;        // details panel content fades in after a selection change
+static bool g_panelFadeOn = false;
+static float PanelFadeEase()
+{
+    if (!g_panelFadeOn) return 1.0f;
+    float t = (float)(GetTickCount() - g_panelFadeStart) / 200.0f;
+    if (!MotionOn() || t >= 1.0f) return 1.0f;
+    float inv = 1.0f - t;
+    return 1.0f - inv * inv * inv;
+}
+
+// View transitions: when filter, sort or search change which cards are shown (or where),
+// cards that were already visible slide from where they were to where they now belong, and
+// new cards rise and fade in. Offsets are in content coordinates (independent of scroll).
+struct ViewAnimEntry { float dx, dy; bool fresh; };
+static std::map<unsigned, ViewAnimEntry> g_viewAnim;
+static std::vector<unsigned> g_viewUids;          // uids of g_view in order, as of the last rebuild
+static DWORD g_viewAnimStart = 0;
+static float ViewAnimEase()
+{
+    if (g_viewAnim.empty() || !MotionOn()) return 1.0f;
+    float t = (float)(GetTickCount() - g_viewAnimStart) / 240.0f;
+    if (t >= 1.0f) return 1.0f;
+    float inv = 1.0f - t;
+    return 1.0f - inv * inv * inv;
+}
+static void BeginViewTransition(const std::vector<unsigned>& prevUids);   // needs layout; defined below
+
 struct RunningGame { unsigned uid; HANDLE proc; long long start; };
 
 static HWND g_hMain = NULL, g_hSearch = NULL;
+static void NotifyCoverReady() { if (g_hMain) PostMessageW(g_hMain, WM_APP_COVER, 0, 0); }
 static WNDPROC g_oldSearchProc = NULL;
 static RECT g_rcTitle, g_rcSide, g_rcGrid, g_rcPanel, g_rcSearch, g_rcMin, g_rcMax, g_rcClose;
 static int  g_capHover = 0, g_capPressed = 0;
@@ -77,6 +119,9 @@ static float g_dragPos0 = 0, g_dragScale[2] = { 1, 1 };
 static int  g_overlay = OV_NONE;
 static float g_overlayProgress = 1.0f;
 static DWORD g_overlayStartTick = 0;
+static bool  g_overlayClosing = false;     // fading out before the overlay is really closed
+static DWORD g_overlayCloseTick = 0;
+static float g_overlayCloseFrom = 1.0f;
 static bool g_modalShade = false;
 struct EditDlgState;
 static EditDlgState* g_editDlg = NULL;
@@ -84,6 +129,10 @@ static WNDPROC g_oldDlgEditProc = NULL;
 static unsigned g_confirmUid = 0, g_menuUid = 0;
 static std::wstring g_toast;
 static bool g_toastError = false;
+static DWORD g_toastStart = 0;
+static DWORD g_toastLife = 2800;
+static std::wstring g_tipShown;           // tooltip text the fade-in is currently tracking
+static DWORD g_tipSince = 0;
 static bool g_fullscreen = false;
 static WINDOWPLACEMENT g_wpPrev;
 static bool g_minimizedForGame = false;
@@ -92,7 +141,8 @@ static std::vector<RunningGame> g_running;
 static RECT g_accentSlider = { 0, 0, 0, 0 };
 static bool g_accentDrag = false;
 static int g_themeFade = 0;
-static float g_togglePosition[4] = { -1.0f, -1.0f, -1.0f, -1.0f };
+static const int TOGGLE_COUNT = 5;
+static float g_togglePosition[TOGGLE_COUNT] = { -1.0f, -1.0f, -1.0f, -1.0f, -1.0f };
 static bool g_rail = false;        // sidebar collapsed to icons
 static bool g_shortH = false;      // window too short for roomy sheets
 static std::wstring g_tipText;     // tooltip for rail icons (painted last)
@@ -203,6 +253,8 @@ static void RebuildView()
 {
     if (g_set.filter == F_MISSING && CountFilter(F_MISSING) == 0) g_set.filter = F_ALL;
     std::wstring q = Lower(Trim(GetText(g_hSearch)));
+    std::vector<unsigned> prevUids;
+    prevUids.swap(g_viewUids);
     g_view.clear();
     for (int i = 0; i < (int)g_games.size(); ++i)
         if (InFilter(g_games[i], g_set.filter) && Matches(g_games[i], q)) g_view.push_back(i);
@@ -220,6 +272,9 @@ static void RebuildView()
         return n != 0 ? n < 0 : a < b;
     });
     if (FindGame(g_selUid) < 0) g_selUid = 0;
+    g_viewUids.clear();
+    for (size_t i = 0; i < g_view.size(); ++i) g_viewUids.push_back(g_games[g_view[i]].uid);
+    BeginViewTransition(prevUids);
     Repaint();
 }
 
@@ -254,6 +309,36 @@ static RECT CardCoverRect(const GridGeom& G, int index, float scroll)
     int x = G.view.left + c * G.cellW, y = G.view.top + S(8) + r * G.cellH - (int)scroll;
     RECT rc = { x, y, x + G.cw, y + G.ch };
     return rc;
+}
+
+static void BeginViewTransition(const std::vector<unsigned>& prevUids)
+{
+    g_viewAnim.clear();
+    if (!MotionOn() || !g_hMain || prevUids == g_viewUids) return;
+    const float prevE = ViewAnimEase();    // 1 here: the map was just cleared; kept for clarity
+    (void)prevE;
+    GridGeom G = ComputeGrid();
+    std::map<unsigned, std::pair<float, float> > oldPos;     // uid -> where it was drawn (content coords)
+    for (size_t i = 0; i < prevUids.size(); ++i)
+    {
+        RECT r = CardCoverRect(G, (int)i, 0.0f);
+        oldPos[prevUids[i]] = std::make_pair((float)r.left, (float)r.top);
+    }
+    for (size_t i = 0; i < g_viewUids.size(); ++i)
+    {
+        RECT r = CardCoverRect(G, (int)i, 0.0f);
+        std::map<unsigned, std::pair<float, float> >::iterator o = oldPos.find(g_viewUids[i]);
+        ViewAnimEntry e;
+        if (o == oldPos.end()) { e.dx = e.dy = 0.0f; e.fresh = true; }
+        else
+        {
+            e.dx = o->second.first - r.left; e.dy = o->second.second - r.top; e.fresh = false;
+            if (std::fabs(e.dx) < 1.0f && std::fabs(e.dy) < 1.0f) continue;      // didn't move
+        }
+        g_viewAnim[g_viewUids[i]] = e;
+    }
+    g_viewAnimStart = GetTickCount();
+    if (!g_viewAnim.empty()) SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
 }
 
 static bool PanelVisible()

@@ -65,7 +65,14 @@ struct Canvas
                 bb.w = bb.px ? nw : 0;
                 bb.h = bb.px ? nh : 0;
             }
-            if (bb.px) { bmp = bb.bmp; px = bb.px; stride = bb.w; bb.busy = shared = true; }
+            if (bb.px)
+            {
+                bmp = bb.bmp; px = bb.px; stride = bb.w; bb.busy = shared = true;
+                // A freshly created DIB section is all zero; the reused one still holds the
+                // previous frame. Clear the part this frame uses so a gap in the layout can't
+                // show stale pixels.
+                for (int yy = 0; yy < h; ++yy) ZeroMemory(px + (size_t)yy * stride, (size_t)w * sizeof(DWORD));
+            }
         }
         if (!shared) { bmp = CreateCanvasBitmap(t, w, h, &px); stride = w; }
         dc = CreateCompatibleDC(t);

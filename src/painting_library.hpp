@@ -1,7 +1,8 @@
 // Painting: library grid
 // ===========================================================================
 
-static void PaintCard(Canvas& cv, const GridGeom& G, const RECT& cover, const Game& g, const RECT& clip, const RECT& vis)
+static void PaintCard(Canvas& cv, const GridGeom& G, const RECT& cover, const Game& g, const RECT& clip, const RECT& vis,
+                      float enter = 1.0f)   // enter < 1: card is fading in after a view change
 {
     bool sel = g.uid == g_selUid;
     int uid = (int)g.uid;
@@ -21,15 +22,24 @@ static void PaintCard(Canvas& cv, const GridGeom& G, const RECT& cover, const Ga
     const bool showUi = hov || t > 0.01f;
     RECT c = cover;
     if (t > 0.0f) OffsetRect(&c, 0, -(int)std::floor(S(3) * t + 0.5f));
-    DropShadow(cv, c, rad, Sf(10.0f + 6.0f * t), S(5) + (int)std::floor(S(4) * t + 0.5f), 76 + (int)(56.0f * t + 0.5f));
-    if (sel)
+    DropShadow(cv, c, rad, Sf(10.0f + 6.0f * t), S(5) + (int)std::floor(S(4) * t + 0.5f),
+               (int)((76.0f + 56.0f * t) * enter + 0.5f));
     {
-        RECT ring = c;
-        InflateRect(&ring, S(4), S(4));
-        StrokeRoundRect(cv, ring, rad + S(4), Sf(1.7f), A);
+        // The ring eases in (fades and settles inward) and out instead of popping.
+        float sp = sel ? 1.0f : 0.0f;
+        std::map<unsigned, float>::iterator si = g_cardSel.find(g.uid);
+        if (si != g_cardSel.end()) sp = si->second;
+        if (sp > 0.01f)
+        {
+            RECT ring = c;
+            const int infl = S(4) + (int)std::floor(S(6) * (1.0f - sp) + 0.5f);
+            InflateRect(&ring, infl, infl);
+            StrokeRoundRect(cv, ring, rad + infl, Sf(1.7f), A, (int)(255.0f * sp * enter + 0.5f));
+        }
     }
     const CoverEntry& ce = GetCover(g, G.cw, G.ch);
     int dim = ok ? 0 : 70;
+    if (ce.fading && !MotionOn()) ce.fading = false;
     if (ce.fading)
     {
         // A real cover just replaced its placeholder: let it come up from dark over ~250 ms.
@@ -39,9 +49,10 @@ static void PaintCard(Canvas& cv, const GridGeom& G, const RECT& cover, const Ga
         {
             float q = 1.0f - p;
             dim = std::max(dim, (int)(130.0f * q * q));
-            g_coverPending = true;     // ask for another frame (see WM_PAINT)
+            g_coverFade = true;        // ask for another frame, grid only (see WM_PAINT)
         }
     }
+    if (enter < 1.0f) dim = std::max(dim, (int)(150.0f * (1.0f - enter)));
     DrawBitmap(cv, ce.img, c.left, c.top, rad, dim, ok ? 0.0f : 0.85f);
 
     // badges
@@ -91,12 +102,16 @@ static void PaintCard(Canvas& cv, const GridGeom& G, const RECT& cover, const Ga
     if (G.titleH > 0)
     {
         RECT nr = { cover.left, cover.bottom + S(10), cover.right, cover.bottom + S(30) };
-        Text(cv, g.name, nr, g_fBodySemi, sel ? T.text : Mix(Mix(T.text, T.base, 0.1), T.text, t),
+        COLORREF nameCol = sel ? T.text : Mix(Mix(T.text, T.base, 0.1), T.text, t);
+        if (enter < 1.0f) nameCol = Mix(T.base, nameCol, enter);
+        Text(cv, g.name, nr, g_fBodySemi, nameCol,
              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         std::wstring sub = running ? L"Playing now" : !ok ? L"Executable missing"
                          : g.lastPlayed > 0 ? FormatRelative(g.lastPlayed) : (!g.genre.empty() ? g.genre : L"Not played yet");
         RECT sr = { cover.left, cover.bottom + S(29), cover.right, cover.bottom + S(46) };
-        Text(cv, sub, sr, g_fSmall, running ? C_GREEN : (!ok ? C_RED : T.faint),
+        COLORREF subCol = running ? C_GREEN : (!ok ? C_RED : T.faint);
+        if (enter < 1.0f) subCol = Mix(T.base, subCol, enter);
+        Text(cv, sub, sr, g_fSmall, subCol,
              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
 }
@@ -181,8 +196,24 @@ static void PaintGrid(Canvas& cv)
     g_gridScroll.view = clip.bottom - clip.top;
     float maxS = (float)std::max(0, g_gridScroll.content - g_gridScroll.view);
     if (g_gridScroll.target > maxS) g_gridScroll.target = maxS;
-    if (g_gridScroll.pos > maxS) g_gridScroll.pos = maxS;
+    if (g_gridScroll.pos > maxS + S(60)) g_gridScroll.pos = maxS + S(60);   // a little past the end is the overscroll bounce
+    if (g_gridScroll.pos < -S(60)) g_gridScroll.pos = -S(60);
+    if (g_gridScroll.pos > maxS || g_gridScroll.pos < 0.0f) SetTimer(g_hMain, TIMER_SCROLL, 15, NULL);   // ease back into range
     AddHot(clip, H_GRID_BG, 0, false, &kNoVisual);
+
+    // Tell the animations about a selection change (any code path that changed g_selUid).
+    if (g_selUid != g_selSeen)
+    {
+        if (MotionOn())
+        {
+            if (g_selSeen && g_cardSel.find(g_selSeen) == g_cardSel.end()) g_cardSel[g_selSeen] = 1.0f;
+            if (g_selUid && g_cardSel.find(g_selUid) == g_cardSel.end()) g_cardSel[g_selUid] = 0.0f;
+            g_panelFadeOn = g_selUid != 0;
+            g_panelFadeStart = GetTickCount();
+            SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
+        }
+        g_selSeen = g_selUid;
+    }
 
     if (g_view.empty())
     {
@@ -231,6 +262,20 @@ static void PaintGrid(Canvas& cv)
         if (cell.top > clip.bottom) break;
         if (cell.bottom + S(20) < clip.top) continue;
         const Game& g = g_games[g_view[i]];
+        float enter = 1.0f;
+        if (!g_viewAnim.empty())
+        {
+            std::map<unsigned, ViewAnimEntry>::const_iterator va = g_viewAnim.find(g.uid);
+            if (va != g_viewAnim.end())
+            {
+                const float k = 1.0f - ViewAnimEase();
+                int ox = 0, oy = 0;
+                if (va->second.fresh) { oy = (int)std::floor(S(14) * k + 0.5f); enter = 1.0f - k; }
+                else { ox = (int)std::floor(va->second.dx * k + 0.5f); oy = (int)std::floor(va->second.dy * k + 0.5f); }
+                OffsetRect(&cover, ox, oy);
+                OffsetRect(&cell, ox, oy);
+            }
+        }
         RECT hit = { cover.left, cover.top, cover.right, cover.bottom + G.titleH };
         // What a hover change can touch: the cell, plus the raised card's deeper shadow,
         // which reaches further down than the cell when titles are hidden.
@@ -252,7 +297,7 @@ static void PaintGrid(Canvas& cv)
             RECT touch;
             if (!IntersectRect(&touch, &reach, &cv.clip)) continue;
         }
-        PaintCard(cv, G, cover, g, clip, vis);
+        PaintCard(cv, G, cover, g, clip, vis, enter);
     }
     cv.PopClip();
 
@@ -521,6 +566,12 @@ static void PaintPanel(Canvas& cv)
     int top = g_rcPanel.top + S(24) - (int)g_panelScroll.pos;
     const Game* g = GameByUid(g_selUid);
     int h = g ? PaintGamePanel(cv, *g, top, clip) : PaintOverviewPanel(cv, top, clip);
+    if (g_panelFadeOn)
+    {
+        // Content fades up from the panel colour after the selection changes.
+        float e = PanelFadeEase();
+        if (e < 1.0f) FillRoundRect(cv, clip, 0.0f, T.side, (int)(215.0f * (1.0f - e) + 0.5f));
+    }
     cv.PopClip();
 
     // close button (top-right, stays put while the panel scrolls)
