@@ -41,7 +41,16 @@ static void UpdateHover(POINT p)
             RepaintRect(g_hots[i].vis);
     g_hoverId = id;
     g_hoverData = data;
-    if (id != H_NONE) { g_buttonAnimId = id; g_buttonAnimData = data; }
+    if (id != H_NONE)
+    {
+        // Moving straight from one button to another used to leave the shared progress at 1,
+        // so the new button snapped to fully lifted instead of easing in.
+        if (id != g_buttonAnimId || data != g_buttonAnimData) g_buttonHoverProgress = 0.0f;
+        g_buttonAnimId = id; g_buttonAnimData = data;
+        if ((id == H_CARD || id == H_CARD_PLAY || id == H_CARD_FAV) && data >= 0 &&
+            g_cardHover.find((unsigned)data) == g_cardHover.end())
+            g_cardHover[(unsigned)data] = 0.0f;
+    }
     SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
 }
 
@@ -608,6 +617,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         else if (wp == TIMER_SCROLL)
         {
             bool moving = false;
+            const float scrollK = EaseStep(FrameDtMs(g_scrollLastMs), 45.7f);   // = 0.28 per 15 ms frame
             Scroller* ss[2] = { &g_gridScroll, &g_panelScroll };
             for (int i = 0; i < 2; ++i)
             {
@@ -615,7 +625,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 float d = s.target - s.pos;
                 if (std::fabs(d) < 0.6f) { if (s.pos != s.target) { s.pos = s.target; InvalidateRect(h, i ? &g_rcPanel : &g_rcGrid, FALSE); } continue; }
                 const int before = (int)s.pos;
-                s.pos += d * 0.28f;
+                s.pos += d * scrollK;
                 moving = true;
                 if ((int)s.pos != before) InvalidateRect(h, i ? &g_rcPanel : &g_rcGrid, FALSE);
             }
@@ -640,10 +650,11 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             // per hover change). Now every animation reports what it dirtied and only that
             // is invalidated.
             bool active = false, full = false, sheet = false, hoverAnim = false;
+            const float dt = FrameDtMs(g_animLastMs);
             float hoverTarget = g_hoverId == H_NONE ? 0.0f : 1.0f;
             float hoverDelta = hoverTarget - g_buttonHoverProgress;
             if (std::fabs(hoverDelta) > 0.025f) {
-                g_buttonHoverProgress += hoverDelta * 0.48f;
+                g_buttonHoverProgress += hoverDelta * EaseStep(dt, 22.9f);   // = 0.48 per 15 ms frame
                 active = true;
                 hoverAnim = true;
             } else if (g_buttonHoverProgress != hoverTarget) {
@@ -680,7 +691,28 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 {
                     if (g_togglePosition[i] != goal) { g_togglePosition[i] = goal; sheet = true; }
                 }
-                else { g_togglePosition[i] += d * 0.34f; active = true; sheet = true; }
+                else { g_togglePosition[i] += d * EaseStep(dt, 36.1f); active = true; sheet = true; }   // = 0.34 per 15 ms
+            }
+
+            // Card hover: ease each card's lift toward raised (hovered) or resting.
+            {
+                const float k = EaseStep(dt, 45.0f);
+                for (std::map<unsigned, float>::iterator ci = g_cardHover.begin(); ci != g_cardHover.end();)
+                {
+                    const unsigned uid = ci->first;
+                    const bool on = g_hoverData == (int)uid &&
+                                    (g_hoverId == H_CARD || g_hoverId == H_CARD_PLAY || g_hoverId == H_CARD_FAV);
+                    const float goal = on ? 1.0f : 0.0f;
+                    const float d = goal - ci->second;
+                    bool moved = false;
+                    if (std::fabs(d) < 0.015f) { if (ci->second != goal) { ci->second = goal; moved = true; } }
+                    else { ci->second += d * k; moved = true; active = true; }
+                    if (moved && !full)
+                        for (size_t i = 0; i < g_hots.size(); ++i)
+                            if (g_hots[i].id == H_CARD && g_hots[i].data == (int)uid) { RepaintRect(g_hots[i].vis); break; }
+                    if (!on && ci->second == 0.0f) g_cardHover.erase(ci++);
+                    else ++ci;
+                }
             }
 
             if (full) InvalidateRect(h, NULL, FALSE);

@@ -31,6 +31,36 @@ static const UINT_PTR TIMER_TOAST = 1, TIMER_SCROLL = 2, TIMER_CLOCK = 3, TIMER_
 
 struct Scroller { float pos, target; int content, view; };
 
+// ---- animation timing ------------------------------------------------------------------
+// Animations used to advance by a fixed fraction per WM_TIMER message. WM_TIMER is low
+// priority and gets delayed or coalesced, so motion sped up and slowed down with load. They
+// now ease toward their target by a fraction that depends on the real time since the last
+// step, which looks the same at 60 Hz, at 30 Hz, or after a stall.
+static double NowMs()
+{
+    static LONGLONG freq = 0;
+    if (!freq) { LARGE_INTEGER f; QueryPerformanceFrequency(&f); freq = f.QuadPart ? f.QuadPart : 1; }
+    LARGE_INTEGER v;
+    QueryPerformanceCounter(&v);
+    return (double)v.QuadPart * 1000.0 / (double)freq;
+}
+// Milliseconds since `last` (updated). A first call, or one after the timer sat idle, counts
+// as a single nominal frame rather than as a huge jump.
+static float FrameDtMs(double& last)
+{
+    double n = NowMs();
+    float dt = (last <= 0.0 || n - last > 100.0) ? 15.0f : (float)(n - last);
+    last = n;
+    return dt < 1.0f ? 1.0f : (dt > 100.0f ? 100.0f : dt);
+}
+// Fraction of the remaining distance to cover in dtMs for an exponential ease with time constant tauMs.
+static float EaseStep(float dtMs, float tauMs) { return 1.0f - std::exp(-dtMs / tauMs); }
+static double g_animLastMs = 0.0, g_scrollLastMs = 0.0;
+
+// Per-card hover animation (0 = resting, 1 = raised). Entries exist only while a card is
+// hovered or still easing back down.
+static std::map<unsigned, float> g_cardHover;
+
 struct RunningGame { unsigned uid; HANDLE proc; long long start; };
 
 static HWND g_hMain = NULL, g_hSearch = NULL;

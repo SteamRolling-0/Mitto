@@ -381,7 +381,9 @@ struct CoverEntry
     int kind;
     unsigned long long used;   // g_coverClock when this entry was last requested
     bool pending;              // placeholder shown while the real image waits for decode budget
-    CoverEntry() : kind(COVER_AUTO), used(0), pending(false) {}
+    mutable bool fading;       // the real image just replaced a placeholder: fade it up from dark
+    mutable DWORD fadeStart;   // GetTickCount() when that happened
+    CoverEntry() : kind(COVER_AUTO), used(0), pending(false), fading(false), fadeStart(0) {}
 };
 
 // Keyed by a plain struct: building a wstring key (several allocations) for every
@@ -441,6 +443,7 @@ static const CoverEntry& GetCover(const Game& g, int w, int h)
     key.uid = g.uid; key.w = w; key.h = h;
     std::map<CoverKey, CoverEntry>::iterator it = g_covers.find(key);
     CoverEntry* ep;
+    bool upgraded = false;
     if (it != g_covers.end())
     {
         ep = &it->second;
@@ -451,6 +454,7 @@ static const CoverEntry& GetCover(const Game& g, int w, int h)
         g_coverBytes -= CoverBytes(*ep);
         *ep = CoverEntry();
         ep->used = g_coverClock;
+        upgraded = true;
     }
     else
     {
@@ -474,6 +478,8 @@ static const CoverEntry& GetCover(const Game& g, int w, int h)
         if (!src.empty() && LoadImageCover(src, w, h, e.img)) e.kind = kind;
         else RenderAutoCover(e.img, w, h, g);
     }
+
+    if (upgraded && !e.pending) { e.fading = true; e.fadeStart = GetTickCount(); }   // fade the real cover in
 
     // tiny blurred copy for backdrops: box-average down to 10 x 15
     if (e.img.w > 0)

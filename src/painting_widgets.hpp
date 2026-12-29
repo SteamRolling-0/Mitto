@@ -42,11 +42,14 @@ static void Button(Canvas& cv, const RECT& r, const std::wstring& label, int sty
         COLORREF bottom = Mix(fill, C_BLACK, shade);
         RECT visual = r;
         bool animatingThis = hotId == g_buttonAnimId && data == g_buttonAnimData;
-        float lift = animatingThis ? g_buttonHoverProgress * Sf(1.0f) : 0.0f;
-        if (prs) lift = -Sf(1.0f);
+        // The lift used to be ~1 px scaled by 0.45/0.35 and then truncated to int, which is 0 at
+        // 100% display scaling: the hover and press motion never showed. Scale it up and round.
+        float lift = animatingThis ? g_buttonHoverProgress * Sf(3.0f) : 0.0f;
+        if (prs) lift = -Sf(3.0f);
         if (lift != 0.0f) {
-            InflateRect(&visual, (int)(lift * 0.45f), (int)(lift * 0.45f));
-            OffsetRect(&visual, 0, (int)(-lift * 0.35f));
+            const int grow = (int)std::floor(lift * 0.45f + 0.5f);
+            InflateRect(&visual, grow, grow);
+            OffsetRect(&visual, 0, (int)std::floor(-lift * 0.35f + 0.5f));
         }
         FillRoundRect(cv, visual, rad, top, 255, bottom, 2);
     }

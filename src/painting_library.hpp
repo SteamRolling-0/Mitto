@@ -10,9 +10,18 @@ static void PaintCard(Canvas& cv, const GridGeom& G, const RECT& cover, const Ga
     bool running = IsRunning(g.uid);
     float rad = Sf(12);
 
+    // Hover is an eased 0..1 value per card (see TIMER_ANIM) instead of an on/off switch, so
+    // the card glides up and its shadow, shading and buttons fade in rather than popping.
+    float t = hov ? 1.0f : 0.0f;
+    {
+        std::map<unsigned, float>::iterator hi = g_cardHover.find(g.uid);
+        if (hi != g_cardHover.end()) t = hi->second;
+        else if (hov) g_cardHover[g.uid] = 1.0f;     // hovered without going through UpdateHover
+    }
+    const bool showUi = hov || t > 0.01f;
     RECT c = cover;
-    if (hov) OffsetRect(&c, 0, -S(3));
-    DropShadow(cv, c, rad, Sf(hov ? 16 : 10), S(hov ? 9 : 5), hov ? 132 : 76);
+    if (t > 0.0f) OffsetRect(&c, 0, -(int)std::floor(S(3) * t + 0.5f));
+    DropShadow(cv, c, rad, Sf(10.0f + 6.0f * t), S(5) + (int)std::floor(S(4) * t + 0.5f), 76 + (int)(56.0f * t + 0.5f));
     if (sel)
     {
         RECT ring = c;
@@ -20,7 +29,20 @@ static void PaintCard(Canvas& cv, const GridGeom& G, const RECT& cover, const Ga
         StrokeRoundRect(cv, ring, rad + S(4), Sf(1.7f), A);
     }
     const CoverEntry& ce = GetCover(g, G.cw, G.ch);
-    DrawBitmap(cv, ce.img, c.left, c.top, rad, ok ? 0 : 70, ok ? 0.0f : 0.85f);
+    int dim = ok ? 0 : 70;
+    if (ce.fading)
+    {
+        // A real cover just replaced its placeholder: let it come up from dark over ~250 ms.
+        float p = (float)(GetTickCount() - ce.fadeStart) / 250.0f;
+        if (p >= 1.0f) ce.fading = false;
+        else
+        {
+            float q = 1.0f - p;
+            dim = std::max(dim, (int)(130.0f * q * q));
+            g_coverPending = true;     // ask for another frame (see WM_PAINT)
+        }
+    }
+    DrawBitmap(cv, ce.img, c.left, c.top, rad, dim, ok ? 0.0f : 0.85f);
 
     // badges
     int bx = c.left + S(8);
@@ -33,27 +55,32 @@ static void PaintCard(Canvas& cv, const GridGeom& G, const RECT& cover, const Ga
         Text(cv, b, br, g_fTiny, running ? RGB(0x05, 0x2E, 0x16) : C_WHITE, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
     RECT favR = { c.right - S(36), c.top + S(8), c.right - S(8), c.top + S(36) };
-    if (hov)
+    if (showUi)
     {
         RECT fade = c;
         fade.top = c.top + (c.bottom - c.top) / 2;
-        FadeRoundRect(cv, fade, rad, C_BLACK, 0, 190);
-        FadeRoundRect(cv, c, rad, C_WHITE, 10, 10);
+        FadeRoundRect(cv, fade, rad, C_BLACK, 0, (int)(190.0f * t + 0.5f));
+        FadeRoundRect(cv, c, rad, C_WHITE, (int)(10.0f * t + 0.5f), (int)(10.0f * t + 0.5f));
         if (ok)
         {
             int d = S(42);
             RECT pb = { c.left + S(10), c.bottom - S(10) - d, c.left + S(10) + d, c.bottom - S(10) };
             bool ph = Hovered(H_CARD_PLAY, uid);
             FillCircle(cv, (pb.left + pb.right) * 0.5f, (pb.top + pb.bottom) * 0.5f, d * 0.5f,
-                       ph ? Mix(A, C_WHITE, 0.15) : A);
-            GlyphPlay(cv, pb.left + d * 0.40f, (pb.top + pb.bottom) * 0.5f, d * 0.36f, A_INK);
-            AddHotClipped(pb, clip, H_CARD_PLAY, uid, true, &vis);
+                       ph ? Mix(A, C_WHITE, 0.15) : A, (int)(255.0f * t + 0.5f));
+            if (t > 0.35f)   // the glyph has no opacity control: blend its colour in instead
+                GlyphPlay(cv, pb.left + d * 0.40f, (pb.top + pb.bottom) * 0.5f, d * 0.36f, Mix(A, A_INK, t));
+            if (hov) AddHotClipped(pb, clip, H_CARD_PLAY, uid, true, &vis);
         }
         bool fh = Hovered(H_CARD_FAV, uid);
-        FillCircle(cv, (favR.left + favR.right) * 0.5f, (favR.top + favR.bottom) * 0.5f, S(14), C_BLACK, fh ? 200 : 140);
-        GlyphStar(cv, (favR.left + favR.right) * 0.5f, (favR.top + favR.bottom) * 0.5f + Sf(0.5f), Sf(8),
-                  g.favorite ? C_GOLD : (fh ? C_WHITE : Mix(C_WHITE, C_BLACK, 0.3)));
-        AddHotClipped(favR, clip, H_CARD_FAV, uid, true, &vis);
+        const int favOp = (int)((g.favorite ? 130.0f : 0.0f) + ((fh ? 200.0f : 140.0f) - (g.favorite ? 130.0f : 0.0f)) * t + 0.5f);
+        FillCircle(cv, (favR.left + favR.right) * 0.5f, (favR.top + favR.bottom) * 0.5f,
+                   g.favorite ? S(13) + Sf(1.0f) * t : (float)S(14), C_BLACK, favOp);
+        GlyphStar(cv, (favR.left + favR.right) * 0.5f, (favR.top + favR.bottom) * 0.5f + Sf(0.5f),
+                  g.favorite ? Sf(7.5f + 0.5f * t) : Sf(8),
+                  g.favorite ? C_GOLD : (fh ? C_WHITE : Mix(C_WHITE, C_BLACK, 0.3)),
+                  g.favorite ? 255 : (int)(255.0f * t + 0.5f));
+        if (hov) AddHotClipped(favR, clip, H_CARD_FAV, uid, true, &vis);
     }
     else if (g.favorite)
     {
@@ -64,7 +91,7 @@ static void PaintCard(Canvas& cv, const GridGeom& G, const RECT& cover, const Ga
     if (G.titleH > 0)
     {
         RECT nr = { cover.left, cover.bottom + S(10), cover.right, cover.bottom + S(30) };
-        Text(cv, g.name, nr, g_fBodySemi, sel || hov ? T.text : Mix(T.text, T.base, 0.1),
+        Text(cv, g.name, nr, g_fBodySemi, sel ? T.text : Mix(Mix(T.text, T.base, 0.1), T.text, t),
              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         std::wstring sub = running ? L"Playing now" : !ok ? L"Executable missing"
                          : g.lastPlayed > 0 ? FormatRelative(g.lastPlayed) : (!g.genre.empty() ? g.genre : L"Not played yet");
