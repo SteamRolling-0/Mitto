@@ -45,6 +45,7 @@ struct Settings
     int  customAccent; // packed 0xRRGGBB custom colour
     int  panelMode, panelPrev;
     bool showTitles, minimizeOnPlay, confirmRemove, showSearch;
+    bool reduceMotion;   // snap instead of animating (also forced by the Windows animation setting)
     int  winX, winY, winW, winH;
     bool winMax;
 };
@@ -553,6 +554,7 @@ static void DefaultSettings(Settings& s)
     s.accent = 0; s.customAccent = (int)0x585BD8; s.theme = 0; s.coverSize = 1; s.sortMode = SORT_NAME; s.filter = F_ALL;
     s.panelMode = PANEL_SELECTED; s.panelPrev = PANEL_SELECTED;
     s.showTitles = true; s.minimizeOnPlay = false; s.confirmRemove = true; s.showSearch = true;
+    s.reduceMotion = false;
     s.winX = s.winY = s.winW = s.winH = 0; s.winMax = false;
 }
 
@@ -573,6 +575,7 @@ static void LoadSettings()
     g_set.minimizeOnPlay = IniInt(L"MinimizeOnPlay", 0) != 0;
     g_set.confirmRemove  = IniInt(L"ConfirmRemove", 1) != 0;
     g_set.showSearch     = IniInt(L"ShowSearch", 1) != 0;
+    g_set.reduceMotion   = IniInt(L"ReduceMotion", 0) != 0;
     g_set.winX = IniInt(L"WinX", 0);
     g_set.winY = IniInt(L"WinY", 0);
     g_set.winW = IniInt(L"WinW", 0);
@@ -595,6 +598,7 @@ static void SaveSettings()
     IniPut(L"MinimizeOnPlay", g_set.minimizeOnPlay);
     IniPut(L"ConfirmRemove", g_set.confirmRemove);
     IniPut(L"ShowSearch", g_set.showSearch);
+    IniPut(L"ReduceMotion", g_set.reduceMotion);
     IniPut(L"WinX", g_set.winX);
     IniPut(L"WinY", g_set.winY);
     IniPut(L"WinW", g_set.winW);

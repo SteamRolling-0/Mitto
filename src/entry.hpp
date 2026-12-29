@@ -53,6 +53,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nShow)
     g_iniPath = g_appDir + L"\\settings.ini";
 
     LoadSettings();
+    RefreshSystemAnimations();
     CreateFonts();
     ApplyTheme();
     EnableDarkMenus();

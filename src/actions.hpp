@@ -6,9 +6,12 @@ static void ShowToast(const std::wstring& text, bool error)
 {
     g_toast = text;
     g_toastError = error;
+    g_toastStart = GetTickCount();
+    g_toastLife = error ? 4200 : 2800;
     if (g_hMain)
     {
-        SetTimer(g_hMain, TIMER_TOAST, error ? 4200 : 2800, NULL);
+        SetTimer(g_hMain, TIMER_TOAST, g_toastLife, NULL);
+        SetTimer(g_hMain, TIMER_ANIM, 15, NULL);      // drives the fade/slide in and out
         Repaint();
     }
 }
@@ -242,7 +245,7 @@ static void RemoveGame(unsigned uid)
         g_confirmUid = uid;
         g_overlay = OV_CONFIRM;
         g_overlayProgress = 0.0f;
-        g_overlayStartTick = GetTickCount();
+        g_overlayStartTick = GetTickCount(); g_overlayClosing = false;
         SetTimer(g_hMain, TIMER_ANIM, 10, NULL);
         ShowWindow(g_hSearch, SW_HIDE);
         SetFocus(g_hMain);
@@ -328,20 +331,38 @@ static void OpenSettings()
     DropHover();
     g_overlay = OV_SETTINGS;
     g_overlayProgress = 0.0f;
-    g_overlayStartTick = GetTickCount();
+    g_overlayStartTick = GetTickCount(); g_overlayClosing = false;
     SetTimer(g_hMain, TIMER_ANIM, 10, NULL);
     ShowWindow(g_hSearch, SW_HIDE);
     SetFocus(g_hMain);
     Repaint();
 }
 
-static void CloseOverlay()
+static void FinishCloseOverlay()
 {
+    g_overlayClosing = false;
     g_overlay = OV_NONE;
     g_confirmUid = 0;
     g_syncHover = true;
     UpdateSearchVisibility();
     Repaint();
+}
+
+// Settings and the remove-confirmation fade out (the Add/Edit dialog owns native controls and
+// still closes immediately). Everything stays in place during the ~140 ms fade; clicks and keys
+// are ignored because the overlay is still up.
+static void CloseOverlay()
+{
+    if (g_overlayClosing) return;
+    if (MotionOn() && (g_overlay == OV_SETTINGS || g_overlay == OV_CONFIRM) && g_overlayProgress > 0.0f)
+    {
+        g_overlayClosing = true;
+        g_overlayCloseTick = GetTickCount();
+        g_overlayCloseFrom = g_overlayProgress;
+        SetTimer(g_hMain, TIMER_ANIM, 15, NULL);
+        return;
+    }
+    FinishCloseOverlay();
 }
 
 // Which cached covers a settings change makes stale. Covers are cached per size, so a new
@@ -507,7 +528,7 @@ static void OnClick(int id, int data, POINT pt)
         break;
     case H_SET_SIZE: g_set.coverSize = data; SettingsChanged(COVERS_KEEP); break;
     case H_SET_TOGGLE:
-        if (data < 0 || data >= 4) break;
+        if (data < 0 || data >= TOGGLE_COUNT) break;
         if (g_togglePosition[data] < 0.0f)
             g_togglePosition[data] = BehaviourToggleValue(data) ? 1.0f : 0.0f;
         SetBehaviourToggleValue(data, !BehaviourToggleValue(data));
@@ -519,7 +540,7 @@ static void OnClick(int id, int data, POINT pt)
         Settings d;
         DefaultSettings(d);
         // Keep each switch aligned with the live value, then animate toward defaults.
-        for (int i = 0; i < 4; ++i)
+        for (int i = 0; i < TOGGLE_COUNT; ++i)
             if (g_togglePosition[i] < 0.0f)
                 g_togglePosition[i] = BehaviourToggleValue(i) ? 1.0f : 0.0f;
         d.winX = g_set.winX; d.winY = g_set.winY; d.winW = g_set.winW; d.winH = g_set.winH; d.winMax = g_set.winMax;
